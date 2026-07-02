@@ -1,0 +1,55 @@
+---
+title: "Spatial: Declarative 3D Rendering for Android"
+sidebarTitle: "Introduction"
+description: "Spatial is a declarative 3D rendering library for Android that hides OpenGL complexity behind a Jetpack Compose-inspired API of scenes, elements, and modifiers."
+---
+
+Spatial is a multi-module Android library that lets you build interactive 3D scenes using a declarative, Jetpack Compose-inspired API. Instead of managing GL surface lifecycle, compiling GLSL shaders, allocating vertex buffers, or synchronizing camera matrices by hand, you describe *what* your scene contains — a `Cube`, a `Sphere`, a `Plane` — and Spatial handles the OpenGL ES 3.0 pipeline underneath. It is designed for Android engineers who already know Compose and want to add 3D content to their apps without becoming OpenGL experts.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card icon="code" title="Declarative API">
+    Define scenes using composable `Scene { }` blocks with `Element.Cube()`, `Element.Sphere()`, and `Element.Plane()` calls. State drives rendering automatically — no manual frame invalidation needed.
+  </Card>
+  <Card icon="cube" title="Built-in Primitive Shapes">
+    Cube, Sphere, and Plane primitives are available out of the box, each backed by prebuilt mesh buffers uploaded to the GPU once at surface initialization.
+  </Card>
+  <Card icon="hand-pointer" title="Gesture-Driven Orbit Camera">
+    Pass `Gestures.orbit()` or `Gestures.orbitAndZoom()` to a `Scene` to get a fully wired one-finger orbit and two-finger pinch-zoom camera with adaptive delta normalization.
+  </Card>
+  <Card icon="film" title="Animated Camera Transitions">
+    Call `cameraState.animateTo(yaw, pitch, zoom)` from a coroutine to smoothly interpolate the camera to any target using a configurable `MotionSpec` (adaptive, instant, or custom easing).
+  </Card>
+  <Card icon="ruler" title="Typed Units System">
+    Positions, sizes, and rotations use typed `Distance` (`meters`) and `Angle` (`deg`) values from the `spatial-units` module, eliminating ambiguous raw floats in your scene code.
+  </Card>
+  <Card icon="arrows-rotate" title="Swappable Renderer Backend">
+    The `SceneRenderHostFactory` contract decouples the Compose UI layer from the renderer. `DefaultSceneRenderHostFactory` ships a production-ready OpenGL ES 3.0 backend, and you can provide your own implementation for testing or alternative renderers.
+  </Card>
+</CardGroup>
+
+## How It Compares
+
+Writing a 3D Android view with raw OpenGL requires you to subclass `GLSurfaceView`, implement `GLSurfaceView.Renderer`, manage `onSurfaceCreated` / `onSurfaceChanged` / `onDrawFrame` callbacks, compile and link GLSL shaders at runtime, allocate and bind VBOs for each mesh, manually compute model–view–projection matrices, and synchronize touch gesture state across threads. Any scene change requires careful cross-thread coordination with `queueEvent`. With Spatial, all of that disappears behind the `Scene { }` composable. Compose state — including the `CameraState` produced by `rememberCameraState()` — drives recomposition, which in turn pushes new `RenderableNode` lists to the renderer automatically. The result is that adding a rotating cube to your screen is a handful of lines of idiomatic Kotlin, not hundreds of lines of GL bookkeeping.
+
+## Module Overview
+
+Spatial is organized into focused Gradle modules. Each module has a single clear responsibility, and they depend on each other only through the shared contracts defined in `spatial-core`.
+
+- **spatial-compose** — Jetpack Compose composables: `Scene`, `Element`, `Modifier3D`, `rememberCameraState`, and gesture wiring via `Gestures`.
+- **spatial-compose-runtime-adapter** — Bridges `spatial-compose` to the runtime and renderer by implementing `SceneRenderHostFactory` through `DefaultSceneRenderHostFactory`.
+- **spatial-core** — Shared immutable value types used across all modules: `CameraSnapshot`, `RenderableNode`, `MaterialData`, `LightData`, and render-loop contracts. No Android or GL dependencies.
+- **spatial-camera** — `SpatialCamera` engine: atomic camera mutations, delta normalization, conflict resolution by update source, and animation scheduling via `CameraAnimationScheduler`.
+- **spatial-gesture** — `SpatialGestureDispatcher`, `OrbitGestureDelta`, `PinchZoomDelta` — the gesture-to-camera-delta pipeline used by the compose layer.
+- **spatial-motion** — `resolveCameraMotionPlan`, `MotionEasing`, and duration calculation logic. Determines how long a camera animation takes based on angular distance and zoom delta.
+- **spatial-renderer** — `SpatialGlRenderer` (a `GLSurfaceView.Renderer`), `SpatialGlSurfaceView`, primitive mesh geometry, vertex/index buffer management, and the GLSL shader program.
+- **spatial-runtime** — `SpatialRuntime`: ties frame scheduling (`ChoreographerFrameScheduler`) to the render backend and camera runtime. Exposes `requestFrame()` for the adapter layer.
+- **spatial-units** — `Distance` (with `meters` extension) and `Angle` (with `deg` extension) value types. Used by `Modifier3D` to avoid ambiguous raw-float APIs.
+- **spatial-light** — `LightData` producers and directional light configuration helpers for future lighting pipeline expansion.
+- **spatial-material** — Material color definitions and default material assignment per primitive shape.
+- **spatial-geometry** — Low-level geometry utilities and mesh data structures shared between the geometry generators and the renderer.
+
+<Note>
+  Ready to render your first scene? Head to the [Quickstart](/quickstart) to add Spatial to your project and display a `Cube`, `Sphere`, and `Plane` with orbit gesture control in under five minutes.
+</Note>

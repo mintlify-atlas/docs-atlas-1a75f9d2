@@ -1,0 +1,211 @@
+---
+title: "Modifier3D — Immutable 3D Transform Chain"
+sidebarTitle: "Modifier3D"
+description: "Modifier3D is an immutable, chainable class for applying 3D transforms to Element composables — position, rotation, scale, and size — using typed Distance and Angle values."
+---
+
+`Modifier3D` is the 3D equivalent of Compose's `Modifier`. Each method returns a **new** `Modifier3D` instance with the requested transform applied, making the chain immutable and safe to hoist, reuse, or store in `remember` blocks. Spatial applies the transforms in the order: position → rotation → scale/size when building the scene graph node for a given `Element`.
+
+## Class definition
+
+```kotlin
+@Immutable
+class Modifier3D internal constructor(
+    internal val position: Vec3Distance,
+    internal val rotation: Rotation3D,
+    internal val scale: Vec3Distance,
+    internal val size: Vec3Distance?,
+) {
+    companion object {
+        val Default = Modifier3D()
+    }
+}
+```
+
+`Modifier3D.Default` is the canonical starting point for any transform chain. It represents the identity transform: position at the world origin, no rotation, uniform scale of 1 meter, and no explicit size override.
+
+<Note>
+  The constructor is `internal`. You must always start a chain from `Modifier3D.Default` and add transforms via the fluent method API. You cannot construct a `Modifier3D` directly from app code.
+</Note>
+
+## Methods
+
+### `position` (shorthand)
+
+```kotlin
+fun position(x: Float, y: Float, z: Float): Modifier3D
+```
+
+Sets the element's world-space position. The three `Float` values are treated as **meters**. Equivalent to calling `position(x.meters, y.meters, z.meters)`.
+
+<ParamField path="x" type="Float">
+  Horizontal offset from the world origin, in meters. Positive X points right.
+</ParamField>
+
+<ParamField path="y" type="Float">
+  Vertical offset from the world origin, in meters. Positive Y points up.
+</ParamField>
+
+<ParamField path="z" type="Float">
+  Depth offset from the world origin, in meters. Negative Z points into the scene (away from the default camera position).
+</ParamField>
+
+---
+
+### `position` (typed)
+
+```kotlin
+fun position(x: Distance, y: Distance, z: Distance): Modifier3D
+```
+
+Type-safe overload of `position`. Accepts `Distance` values so you can mix units freely — for example `2f.meters` alongside `50f.cm`.
+
+<ParamField path="x" type="Distance">
+  Horizontal offset. Create via `Float.meters` or `Float.cm`.
+</ParamField>
+
+<ParamField path="y" type="Distance">
+  Vertical offset.
+</ParamField>
+
+<ParamField path="z" type="Distance">
+  Depth offset.
+</ParamField>
+
+---
+
+### `rotateX`
+
+```kotlin
+fun rotateX(angle: Angle): Modifier3D
+```
+
+Rotates the element around the world X axis (pitch). Create `Angle` values using the `Float.deg` extension property.
+
+<ParamField path="angle" type="Angle">
+  Rotation angle. Use `30f.deg` or `Angle.degrees(30f)`.
+</ParamField>
+
+---
+
+### `rotateY`
+
+```kotlin
+fun rotateY(angle: Angle): Modifier3D
+```
+
+Rotates the element around the world Y axis (yaw / spin).
+
+<ParamField path="angle" type="Angle">
+  Rotation angle. Use `45f.deg` for a 45-degree spin.
+</ParamField>
+
+---
+
+### `rotateZ`
+
+```kotlin
+fun rotateZ(angle: Angle): Modifier3D
+```
+
+Rotates the element around the world Z axis (roll / tilt).
+
+<ParamField path="angle" type="Angle">
+  Rotation angle.
+</ParamField>
+
+---
+
+### `scale`
+
+```kotlin
+fun scale(x: Distance, y: Distance, z: Distance): Modifier3D
+```
+
+Applies a non-uniform scale to the element. The default scale is `(1.meters, 1.meters, 1.meters)`. Values are expressed as `Distance` so the same unit system applies throughout.
+
+<ParamField path="x" type="Distance">
+  Scale factor along the X axis.
+</ParamField>
+
+<ParamField path="y" type="Distance">
+  Scale factor along the Y axis.
+</ParamField>
+
+<ParamField path="z" type="Distance">
+  Scale factor along the Z axis.
+</ParamField>
+
+---
+
+### `size` (uniform)
+
+```kotlin
+fun size(all: Distance): Modifier3D
+```
+
+Sets a **uniform** size override for the element, applying the same `Distance` value to width, height, and depth. This overrides the mesh's intrinsic dimensions.
+
+<ParamField path="all" type="Distance">
+  The uniform size applied to all three axes.
+</ParamField>
+
+---
+
+### `size` (per-axis)
+
+```kotlin
+fun size(width: Distance, height: Distance, depth: Distance): Modifier3D
+```
+
+Sets a per-axis size override, independently controlling width (X), height (Y), and depth (Z). Useful for flat planes, stretched cubes, or ellipsoid spheres.
+
+<ParamField path="width" type="Distance">
+  Size along the X axis.
+</ParamField>
+
+<ParamField path="height" type="Distance">
+  Size along the Y axis.
+</ParamField>
+
+<ParamField path="depth" type="Distance">
+  Size along the Z axis.
+</ParamField>
+
+---
+
+## Chain example
+
+A full transform chain combining position, rotation, and size — exactly as used in the Spatial sample app:
+
+```kotlin
+val cubeModifier = Modifier3D.Default
+    .rotateY(35f.deg)
+    .rotateZ(18f.deg)
+    .size(1.4f.meters)
+    .position(0f.meters, 0f.meters, (-4f).meters)
+
+Element.Cube(modifier = cubeModifier)
+```
+
+A non-uniform size example for a floor plane:
+
+```kotlin
+Element.Plane(
+    modifier = Modifier3D.Default
+        .size(8f.meters, 0.1f.meters, 8f.meters)
+        .position(0f.meters, (-1.2f).meters, (-5f).meters),
+)
+```
+
+<Tip>
+  Because `Modifier3D` is immutable, you can safely define shared modifier values at the top level or inside a `remember` block and reuse them across multiple `Element` calls without risk of accidental mutation.
+</Tip>
+
+<Warning>
+  `size` and `scale` are separate concepts. `size` sets an absolute dimension (overriding the mesh's intrinsic size), while `scale` is a multiplier on top of the mesh's natural size. Prefer `size` when you need precise metric dimensions, and `scale` when you want relative adjustments.
+</Warning>
+
+## Package
+
+`com.elitec.spatial_compose`

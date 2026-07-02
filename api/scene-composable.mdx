@@ -1,0 +1,115 @@
+---
+title: "Scene — Root 3D Viewport Composable"
+sidebarTitle: "Scene"
+description: "The Scene composable creates a 3D viewport inside a Compose layout, connecting a render host factory, camera state, gesture handling, and a declarative element graph."
+---
+
+`Scene` is the primary entry point for rendering 3D content in a Spatial-powered Android app. Declare it anywhere in your Compose UI hierarchy and provide a `SceneRenderHostFactory` to supply the GL surface. Everything inside the `content` lambda — cubes, spheres, planes — is collected into a flat scene graph and forwarded to the render host on every recomposition.
+
+## Function signature
+
+```kotlin
+@Composable
+fun Scene(
+    modifier: Modifier = Modifier,
+    renderHostFactory: SceneRenderHostFactory,
+    cameraState: CameraState = rememberCameraState(),
+    gestures: SceneGestures = Gestures.orbit(),
+    content: @Composable () -> Unit,
+)
+```
+
+## Parameters
+
+<ParamField path="modifier" type="Modifier" default="Modifier">
+  Standard Compose layout modifier. Apply `fillMaxSize`, `weight`, `padding`, or any other Compose modifier to control where the 3D viewport sits in your layout hierarchy.
+</ParamField>
+
+<ParamField path="renderHostFactory" type="SceneRenderHostFactory" required>
+  Factory that creates the Android View-based GL host used to render each frame. Use `DefaultSceneRenderHostFactory` from the `spatial-compose-runtime-adapter` artifact. This parameter is **required** — there is no default.
+</ParamField>
+
+<ParamField path="cameraState" type="CameraState" default="rememberCameraState()">
+  Observable orbit camera controller that drives yaw, pitch, and zoom. Any write to `CameraState` triggers a recomposition and a new render frame. Obtain an instance via [`rememberCameraState`](/api/camera-state#creating-an-instance) or hoist it to a parent composable for programmatic control.
+</ParamField>
+
+<ParamField path="gestures" type="SceneGestures" default="Gestures.orbit()">
+  Controls how touch events are translated into camera movements. Defaults to single-finger orbit. See the [`Gestures` API](/api/gestures-api) for all options including `Gestures.none()` and `Gestures.orbitAndZoom()`.
+</ParamField>
+
+<ParamField path="content" type="@Composable () -> Unit" required>
+  Declarative element graph. Place `Element.Cube`, `Element.Sphere`, and `Element.Plane` calls here. These composables do not emit Compose UI — they register nodes into the 3D scene graph via `rememberSceneGraph`.
+</ParamField>
+
+## Usage example
+
+The following is a complete working example drawn from the Spatial sample app:
+
+```kotlin
+@Composable
+fun SpatialRendererHost(modifier: Modifier = Modifier) {
+    val cameraState = rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f)
+    val scope = rememberCoroutineScope()
+
+    Column(modifier = modifier) {
+        Scene(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f),
+            renderHostFactory = DefaultSceneRenderHostFactory,
+            cameraState = cameraState,
+            gestures = Gestures.orbit(),
+        ) {
+            Element.Cube(
+                modifier = Modifier3D.Default
+                    .rotateY(35f.deg)
+                    .rotateZ(18f.deg)
+                    .size(1.4f.meters)
+                    .position(0f.meters, 0f.meters, (-4f).meters),
+            )
+            Element.Sphere(
+                modifier = Modifier3D.Default
+                    .size(1f.meters)
+                    .position(2f.meters, 0f.meters, (-6f).meters),
+            )
+            Element.Plane(
+                modifier = Modifier3D.Default
+                    .size(8f.meters, 0.1f.meters, 8f.meters)
+                    .position(0f.meters, (-1.2f).meters, (-5f).meters),
+            )
+        }
+
+        Button(
+            onClick = {
+                scope.launch {
+                    cameraState.animateTo(
+                        yaw = (cameraState.snapshot().yaw + 90f).deg,
+                        pitch = (-18f).deg,
+                        zoom = 0.9f,
+                    )
+                }
+            }
+        ) {
+            Text("Animate camera")
+        }
+    }
+}
+```
+
+## Notes
+
+<Note>
+  `Scene` wraps an `AndroidView` backed by `GLSurfaceView`. It participates fully in Compose recomposition and issues a new render frame on every state change to `cameraState`.
+</Note>
+
+<Note>
+  All `Element` composables declared inside `content` must be stable. They are collected into a flat scene graph on every recomposition via `rememberSceneGraph`. Avoid creating new `Modifier3D` instances with non-stable captured lambdas to prevent unnecessary recompositions.
+</Note>
+
+<Tip>
+  To animate the camera programmatically, call `cameraState.animateTo(...)` from a coroutine scope. The suspend function completes when the animation finishes, making it easy to chain transitions.
+</Tip>
+
+## Package
+
+`com.elitec.spatial_compose`

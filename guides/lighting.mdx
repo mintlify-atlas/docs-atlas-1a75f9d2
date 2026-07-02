@@ -1,0 +1,138 @@
+---
+title: "Lighting in Spatial: LightData and Future Renderer Support"
+sidebarTitle: "Lighting"
+description: "Spatial provides a Light.directional() API for modeling directional light intent in your scene graph, with full renderer integration planned for a future milestone."
+---
+
+Spatial's lighting story is intentionally forward-looking. The `spatial-light` module exposes `Light.directional()`, which creates a `LightData` value — a pure, shared contract type defined in `spatial-core`. The current Core #1 renderer uses flat-color materials and does not evaluate lighting at render time, but the contract type is already in place so scene authors can model lighting intent today and have it consumed automatically when a lighting-capable renderer ships. Custom `SceneRenderHost` implementations can read and act on `LightData` right now.
+
+## Light.directional()
+
+The `Light` object in `spatial-light` exposes a single factory function:
+
+```kotlin
+object Light {
+    fun directional(
+        dirX: Float = 0f,
+        dirY: Float = -1f,
+        dirZ: Float = 0f,
+        intensity: Float = 1f,
+        r: Float = 1f,
+        g: Float = 1f,
+        b: Float = 1f,
+    ): LightData
+}
+```
+
+<ParamField path="dirX" type="Float" default="0f">
+  X component of the light direction vector (world space). The vector does not need to be normalised — the renderer is expected to normalise it.
+</ParamField>
+
+<ParamField path="dirY" type="Float" default="-1f">
+  Y component of the light direction vector. The default of `−1f` points straight down, simulating overhead sunlight.
+</ParamField>
+
+<ParamField path="dirZ" type="Float" default="0f">
+  Z component of the light direction vector.
+</ParamField>
+
+<ParamField path="intensity" type="Float" default="1f">
+  Scalar multiplier applied to the light's RGB contribution. Values above `1f` produce a brighter-than-white light suitable for HDR pipelines.
+</ParamField>
+
+<ParamField path="r" type="Float" default="1f">
+  Red channel of the light color, in the range `0f – 1f` (or beyond for HDR).
+</ParamField>
+
+<ParamField path="g" type="Float" default="1f">
+  Green channel of the light color.
+</ParamField>
+
+<ParamField path="b" type="Float" default="1f">
+  Blue channel of the light color.
+</ParamField>
+
+## LightData contract
+
+`LightData` is defined as a plain `data class` in `spatial-core` with no Android, Compose, or OpenGL dependencies:
+
+```kotlin
+data class LightData(
+    val dirX: Float = 0f,
+    val dirY: Float = -1f,
+    val dirZ: Float = 0f,
+    val intensity: Float = 1f,
+    val r: Float = 1f,
+    val g: Float = 1f,
+    val b: Float = 1f,
+)
+```
+
+Because `LightData` lives in `spatial-core` and carries no platform dependencies, it flows through the scene pipeline as a pure value type. It can be stored in state, passed through `@Composable` functions, serialized, or compared structurally — all without touching the rendering layer.
+
+## Current renderer behavior
+
+<Warning>
+  The current built-in renderer (`SpatialGlRenderTarget` / `SpatialRuntime`) **ignores `LightData`** at render time. All scene elements are shaded using their `MaterialData` RGBA values only — a flat-color pass with no diffuse, specular, or shadow evaluation. `LightData` is present in the contract layer purely for forward compatibility. Relying on it for visual output with the default renderer will have no effect.
+</Warning>
+
+## MaterialData
+
+The current renderer evaluates the `material` field of each `RenderableNode`, which carries a `MaterialData` value:
+
+```kotlin
+data class MaterialData(
+    val r: Float = 0.8f,
+    val g: Float = 0.8f,
+    val b: Float = 0.8f,
+    val a: Float = 1.0f,
+)
+```
+
+The default values produce a neutral light-grey surface. Fully opaque (`a = 1.0`) is assumed by the Core #1 renderer. Future renderers may use `a` for translucency.
+
+To control the appearance of an element today, apply a custom `MaterialData` through your scene graph integration — this is what the current renderer responds to.
+
+## Using Light.directional() today
+
+Even though the built-in renderer ignores `LightData`, you can create and store it now so that your scene description is lighting-ready:
+
+```kotlin
+import com.elitec.spatial_light.Light
+import com.elitec.spatial_core.scene.LightData
+
+// Warm afternoon sun coming from the upper-right
+val sunLight: LightData = Light.directional(
+    dirX = -0.5f,
+    dirY = -0.8f,
+    dirZ = -0.3f,
+    intensity = 1.2f,
+    r = 1.0f,
+    g = 0.9f,
+    b = 0.75f,
+)
+
+// Cool fill light from the left
+val fillLight: LightData = Light.directional(
+    dirX = 0.8f,
+    dirY = -0.2f,
+    dirZ = 0.0f,
+    intensity = 0.4f,
+    r = 0.7f,
+    g = 0.8f,
+    b = 1.0f,
+)
+```
+
+A custom `SceneRenderHost` that implements a PBR or Phong pipeline can accept these values alongside `RenderableNode` lists and evaluate them in `requestFrame`:
+
+```kotlin
+override fun requestFrame() {
+    myPbrRenderer.setLights(listOf(sunLight, fillLight))
+    myPbrRenderer.renderFrame(pendingNodes, pendingCamera)
+}
+```
+
+<Note>
+  Full lighting evaluation (diffuse, specular, shadows) will be introduced in a future rendering milestone. Custom `SceneRenderHost` implementations that target a lighting-capable backend can consume `LightData` today using the `Light.directional()` API without waiting for that milestone.
+</Note>

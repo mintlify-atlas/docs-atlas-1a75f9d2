@@ -1,0 +1,117 @@
+---
+title: "3D Elements: Cube, Sphere, and Plane"
+sidebarTitle: "Elements"
+description: "The Element object provides Cube, Sphere, and Plane composables — Spatial's built-in 3D primitives that accept Modifier3D for position, rotation, scale, and size transforms."
+---
+
+`Element` is an immutable singleton object that exposes three `@Composable` 3D primitives: `Cube`, `Sphere`, and `Plane`. Each primitive accepts a single `Modifier3D` argument that controls its position, rotation, and size in world space. All three must be declared inside the `content` block of a `Scene` composable — that is where they are collected into the scene graph and ultimately drawn to the GL surface.
+
+## Available elements
+
+<CardGroup cols={3}>
+  <Card title="Element.Cube" icon="cube">
+    An axis-aligned cube mesh. Ideal for boxes, walls, and blocky geometry.
+  </Card>
+  <Card title="Element.Sphere" icon="circle">
+    A UV sphere mesh. Use it for balls, orbs, or any smooth rounded object.
+  </Card>
+  <Card title="Element.Plane" icon="square">
+    A flat rectangular surface. Perfect for floors, ceilings, and walls when scaled non-uniformly on the Y axis.
+  </Card>
+</CardGroup>
+
+## Element.Cube
+
+```kotlin
+@Composable
+fun Element.Cube(modifier: Modifier3D = Modifier3D.Default)
+```
+
+`Cube` renders an axis-aligned unit cube mesh centred at its position origin. Apply `Modifier3D.size(all)` for a uniform cube, or `Modifier3D.size(width, height, depth)` to stretch it into a rectangular box. Combine with `rotateX`, `rotateY`, and `rotateZ` for orientation.
+
+```kotlin
+Element.Cube(
+    modifier = Modifier3D.Default
+        .rotateY(35f.deg)
+        .rotateZ(18f.deg)
+        .size(1.4f.meters)
+        .position(0f.meters, 0f.meters, (-4f).meters),
+)
+```
+
+## Element.Sphere
+
+```kotlin
+@Composable
+fun Element.Sphere(modifier: Modifier3D = Modifier3D.Default)
+```
+
+`Sphere` renders a UV sphere mesh. The `size(all)` transform sets a uniform diameter in meters. Because the mesh is rotationally symmetric, rotation transforms are most useful when you want to align UV seams with a specific axis.
+
+```kotlin
+Element.Sphere(
+    modifier = Modifier3D.Default
+        .size(1f.meters)
+        .position(2f.meters, 0f.meters, (-6f).meters),
+)
+```
+
+## Element.Plane
+
+```kotlin
+@Composable
+fun Element.Plane(modifier: Modifier3D = Modifier3D.Default)
+```
+
+`Plane` renders a flat rectangular surface lying in the XZ plane by default. Use `Modifier3D.size(width, height, depth)` to set its extents — setting `height` (Y) to a small value such as `0.1f.meters` keeps it visually flat while preserving a tiny depth for collision purposes. This makes `Plane` the natural choice for floors and ground surfaces.
+
+```kotlin
+Element.Plane(
+    modifier = Modifier3D.Default
+        .size(8f.meters, 0.1f.meters, 8f.meters)
+        .position(0f.meters, (-1.2f).meters, (-5f).meters),
+)
+```
+
+## Using multiple elements
+
+Elements are declared side-by-side inside the `Scene` content block — order does not affect depth sorting (that is handled by the renderer). Here is the complete three-element scene from the sample app:
+
+```kotlin
+val cameraState = rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f)
+
+Scene(
+    modifier = Modifier
+        .fillMaxSize()
+        .weight(1f),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    cameraState = cameraState,
+    gestures = Gestures.orbit(),
+) {
+    Element.Cube(
+        modifier = Modifier3D.Default
+            .rotateY(35f.deg)
+            .rotateZ(18f.deg)
+            .size(1.4f.meters)
+            .position(0f.meters, 0f.meters, (-4f).meters),
+    )
+    Element.Sphere(
+        modifier = Modifier3D.Default
+            .size(1f.meters)
+            .position(2f.meters, 0f.meters, (-6f).meters),
+    )
+    Element.Plane(
+        modifier = Modifier3D.Default
+            .size(8f.meters, 0.1f.meters, 8f.meters)
+            .position(0f.meters, (-1.2f).meters, (-5f).meters),
+    )
+}
+```
+
+<Note>
+  Elements must be declared inside a `Scene` content block — they rely on a composition-local scene graph context provided by `Scene` and cannot be used as standalone composables outside of it.
+</Note>
+
+<Tip>
+  All distances in `Modifier3D` are expressed as typed `Distance` values using the `Float.meters` or `Float.cm` extension properties. This makes units explicit and prevents accidental mixing of meters and pixels. See [Modifier3D](/concepts/modifier3d) for the full transform API.
+</Tip>

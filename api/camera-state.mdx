@@ -1,0 +1,306 @@
+---
+title: "CameraState — Observable 3D Orbit Camera"
+sidebarTitle: "CameraState"
+description: "CameraState is Spatial's observable, Compose-integrated camera controller exposing yaw, pitch, and zoom as state properties, with orbit, zoom, jump, and animated transition methods."
+---
+
+`CameraState` is a `@Stable` class that wraps a `SpatialCamera` engine and exposes the orbit camera's position as Compose observable state. Every write to `yaw`, `pitch`, or `zoom` via any of its methods increments `version` and triggers a recomposition of the `Scene` that holds this state, issuing a new render frame with the updated camera. You rarely need to construct `CameraState` directly — use [`rememberCameraState`](#creating-an-instance) instead.
+
+## Creating an instance
+
+```kotlin
+@Composable
+fun rememberCameraState(
+    yaw: Angle = 0f.deg,
+    pitch: Angle = 0f.deg,
+    zoom: Float = 1f,
+): CameraState
+```
+
+`rememberCameraState` wraps `CameraState` in a `remember` block so the instance survives recompositions. Pass initial values to position the camera before the first frame is rendered.
+
+<ParamField path="yaw" type="Angle" default="0f.deg">
+  Initial horizontal rotation of the orbit camera, expressed as an `Angle`. Create the value with the `Float.deg` extension property — for example `20f.deg`. Zero places the camera facing straight down the negative Z axis.
+</ParamField>
+
+<ParamField path="pitch" type="Angle" default="0f.deg">
+  Initial vertical tilt of the orbit camera. Positive values tilt up, negative values tilt down. The runtime clamps pitch to the range **−89° … +89°** to prevent gimbal lock at the poles.
+</ParamField>
+
+<ParamField path="zoom" type="Float" default="1f">
+  Initial visual magnification. `1f` is the natural field-of-view baseline. The runtime clamps this value to the range **0.3 … 4.0** at all times.
+</ParamField>
+
+### Example
+
+```kotlin
+val cameraState = rememberCameraState(
+    yaw = 20f.deg,
+    pitch = (-12f).deg,
+    zoom = 1.25f,
+)
+```
+
+---
+
+## Observable properties
+
+These properties are backed by Compose `mutableStateOf` / `mutableFloatStateOf`, so any composable that reads them will automatically recompose when their values change.
+
+<ParamField path="yaw" type="Angle">
+  Current horizontal rotation of the orbit camera. Updated by `orbitTo`, `orbitBy`, `jumpTo`, and `animateTo`. Read-only from outside `CameraState`.
+</ParamField>
+
+<ParamField path="pitch" type="Angle">
+  Current vertical tilt. Always clamped to −89° … +89° by the runtime to prevent the camera from flipping at the poles. Read-only from outside `CameraState`.
+</ParamField>
+
+<ParamField path="zoom" type="Float">
+  Current visual magnification. Values greater than `1f` bring the scene closer (objects appear larger); values below `1f` push the scene away. Clamped to **0.3 … 4.0**. Read-only from outside `CameraState`.
+</ParamField>
+
+<ParamField path="version" type="Long">
+  Monotonically increasing counter that increments on every camera update. Useful for detecting when the camera changed without diffing individual angle values.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource">
+  Identifies the last actor that updated the camera. One of `CameraUpdateSource.Gesture`, `CameraUpdateSource.Remote`, or `CameraUpdateSource.Animation`. Useful for suppressing gesture feedback when an animation is in progress.
+</ParamField>
+
+---
+
+## Methods
+
+### `orbitTo`
+
+```kotlin
+fun orbitTo(
+    yaw: Angle = this.yaw,
+    pitch: Angle = this.pitch,
+    source: CameraUpdateSource = CameraUpdateSource.Remote,
+)
+```
+
+Immediately jumps the orbit angles to the specified absolute values. No animation — the camera snaps to the new position in the next frame.
+
+<ParamField path="yaw" type="Angle" default="this.yaw">
+  Target horizontal angle.
+</ParamField>
+
+<ParamField path="pitch" type="Angle" default="this.pitch">
+  Target vertical angle. Clamped to −89° … +89° by the runtime.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="CameraUpdateSource.Remote">
+  The update source tag written to `CameraState.source`.
+</ParamField>
+
+---
+
+### `orbitBy`
+
+```kotlin
+fun orbitBy(
+    deltaYawDegrees: Float,
+    deltaPitchDegrees: Float,
+    source: CameraUpdateSource = CameraUpdateSource.Gesture,
+)
+```
+
+Applies a **relative** angular delta to the current orbit position. Used internally by the gesture system to translate touch drag distances into camera movement.
+
+<ParamField path="deltaYawDegrees" type="Float">
+  Change in horizontal angle, in degrees.
+</ParamField>
+
+<ParamField path="deltaPitchDegrees" type="Float">
+  Change in vertical angle, in degrees. The result is clamped to the safe pitch range.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="CameraUpdateSource.Gesture">
+  The update source tag.
+</ParamField>
+
+---
+
+### `zoomTo`
+
+```kotlin
+fun zoomTo(zoom: Float, source: CameraUpdateSource = CameraUpdateSource.Remote)
+```
+
+Immediately sets the camera zoom to an absolute value, clamped to **0.3 … 4.0**.
+
+<ParamField path="zoom" type="Float">
+  Target zoom level.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="CameraUpdateSource.Remote">
+  The update source tag.
+</ParamField>
+
+---
+
+### `zoomBy`
+
+```kotlin
+fun zoomBy(scaleDelta: Float, source: CameraUpdateSource = CameraUpdateSource.Gesture)
+```
+
+Applies a **multiplicative** zoom delta. Values above `1f` zoom in (objects appear larger); values below `1f` zoom out. Used internally by the pinch-zoom gesture handler.
+
+<ParamField path="scaleDelta" type="Float">
+  Multiplicative scale delta. For example, `1.1f` zooms in by 10 %; `0.9f` zooms out by 10 %.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="CameraUpdateSource.Gesture">
+  The update source tag.
+</ParamField>
+
+---
+
+### `jumpTo`
+
+```kotlin
+fun jumpTo(
+    yaw: Angle = this.yaw,
+    pitch: Angle = this.pitch,
+    zoom: Float = this.zoom,
+    source: CameraUpdateSource = CameraUpdateSource.Remote,
+)
+```
+
+Instantly sets both orbit angles **and** zoom in a single operation. No animation — the camera snaps to the new position and zoom in the next frame.
+
+<ParamField path="yaw" type="Angle" default="this.yaw">
+  Target horizontal angle.
+</ParamField>
+
+<ParamField path="pitch" type="Angle" default="this.pitch">
+  Target vertical angle.
+</ParamField>
+
+<ParamField path="zoom" type="Float" default="this.zoom">
+  Target zoom level.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="CameraUpdateSource.Remote">
+  The update source tag.
+</ParamField>
+
+---
+
+### `animateTo` (suspend)
+
+```kotlin
+suspend fun animateTo(
+    yaw: Angle = this.yaw,
+    pitch: Angle = this.pitch,
+    zoom: Float = this.zoom,
+    durationMillis: Long? = null,
+    motion: MotionSpec = MotionSpec.Adaptive,
+)
+```
+
+Smoothly animates the camera to the target state. This is a **suspend function** — call it from a `CoroutineScope` (e.g. `rememberCoroutineScope()`). It suspends until the animation completes, making it easy to chain transitions sequentially.
+
+<ParamField path="yaw" type="Angle" default="this.yaw">
+  Target horizontal angle.
+</ParamField>
+
+<ParamField path="pitch" type="Angle" default="this.pitch">
+  Target vertical angle. Clamped to −89° … +89°.
+</ParamField>
+
+<ParamField path="zoom" type="Float" default="this.zoom">
+  Target zoom level. Clamped to 0.3 … 4.0.
+</ParamField>
+
+<ParamField path="durationMillis" type="Long?" default="null">
+  Optional explicit animation duration. When `null`, duration is derived from the angular and zoom distance using the `motion` profile's adaptive velocity targets.
+</ParamField>
+
+<ParamField path="motion" type="MotionSpec" default="MotionSpec.Adaptive">
+  Controls duration calculation and easing curve. See the [`MotionSpec`](/api/motion-spec) API for `Adaptive`, `Instant`, and `custom` options.
+</ParamField>
+
+```kotlin
+val scope = rememberCoroutineScope()
+
+Button(onClick = {
+    scope.launch {
+        cameraState.animateTo(
+            yaw = (cameraState.snapshot().yaw + 90f).deg,
+            pitch = (-18f).deg,
+            zoom = 0.9f,
+        )
+    }
+}) {
+    Text("Orbit 90°")
+}
+```
+
+---
+
+### `snapshot`
+
+```kotlin
+fun snapshot(): CameraSnapshot
+```
+
+Returns an immutable `CameraSnapshot` of the current camera state. Use this to read all camera values at once without observing individual state properties, or to pass the current state to a non-Compose system.
+
+---
+
+### `syncSnapshot`
+
+```kotlin
+fun syncSnapshot(snapshot: CameraSnapshot)
+```
+
+Applies an external `CameraSnapshot` to this `CameraState`. Useful for restoring saved camera state (e.g. from `savedInstanceState`) or synchronising a secondary viewport.
+
+<ParamField path="snapshot" type="CameraSnapshot">
+  The snapshot to apply. All fields (`yaw`, `pitch`, `zoom`, `version`, `source`) are written to the runtime and reflected in the observable properties.
+</ParamField>
+
+---
+
+## CameraSnapshot
+
+`CameraSnapshot` is a plain immutable `data class` shared across all Spatial modules via `spatial-core`. It carries no Compose dependencies.
+
+```kotlin
+data class CameraSnapshot(
+    val yaw: Float = 0f,
+    val pitch: Float = 0f,
+    val zoom: Float = 1f,
+    val version: Long = 0L,
+    val source: CameraUpdateSource = CameraUpdateSource.Gesture,
+)
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `yaw` | `Float` | Horizontal angle in degrees |
+| `pitch` | `Float` | Vertical angle in degrees |
+| `zoom` | `Float` | Visual magnification factor |
+| `version` | `Long` | Monotonic update counter |
+| `source` | `CameraUpdateSource` | Last update actor |
+
+### Constants
+
+| Constant | Value | Description |
+|---|---|---|
+| `MIN_PITCH_DEGREES` | `-89f` | Lower pitch clamp |
+| `MAX_PITCH_DEGREES` | `89f` | Upper pitch clamp |
+| `MIN_ZOOM` | `0.3f` | Minimum zoom |
+| `MAX_ZOOM` | `4f` | Maximum zoom |
+
+<Info>
+  `CameraUpdateSource` is an enum with three values: `Gesture`, `Remote`, and `Animation`. When multiple updates arrive in the same frame, Gesture takes the highest precedence, followed by Remote, then Animation.
+</Info>
+
+## Package
+
+`com.elitec.spatial_compose`

@@ -1,0 +1,138 @@
+---
+title: "Spatial Units: Distance, Angle, and the Coordinate System"
+sidebarTitle: "Units & Coordinates"
+description: "Spatial uses typed Distance (meters, cm) and Angle (degrees) value classes to prevent unit mix-ups in 3D transforms. This guide covers available units and the world coordinate conventions."
+---
+
+Spatial uses inline value classes for spatial measurements to make unit intent explicit at the call site and prevent silent bugs from mixing meters and centimeters, or degrees and radians. Because these are `@JvmInline value class` types, there is zero runtime overhead — they compile to plain `Float` values on the JVM while giving the Kotlin type system enough information to catch mistakes at compile time.
+
+## Distance
+
+`Distance` is an inline value class that stores its canonical value in **meters** internally:
+
+```kotlin
+@JvmInline
+value class Distance private constructor(val meters: Float) {
+    companion object {
+        fun meters(value: Float): Distance = Distance(value)
+        fun centimeters(value: Float): Distance = Distance(value / 100f)
+    }
+
+    operator fun plus(other: Distance): Distance = Distance(meters + other.meters)
+    operator fun minus(other: Distance): Distance = Distance(meters - other.meters)
+}
+```
+
+The most ergonomic way to construct a `Distance` is through the extension properties defined at package level:
+
+```kotlin
+val Int.meters: Distance
+val Float.meters: Distance
+val Int.cm: Distance
+val Float.cm: Distance
+```
+
+`1.meters` and `100.cm` are identical values — both store `1.0f` internally. Arithmetic between `Distance` values works through the overloaded `+` and `-` operators.
+
+## Angle
+
+`Angle` is an inline value class that stores its canonical value in **radians** internally:
+
+```kotlin
+@JvmInline
+value class Angle private constructor(val radians: Float) {
+    companion object {
+        fun radians(value: Float): Angle = Angle(value)
+        fun degrees(value: Float): Angle = Angle((value * PI / 180.0).toFloat())
+    }
+}
+```
+
+Extension properties for construction:
+
+```kotlin
+val Int.deg: Angle
+val Float.deg: Angle
+```
+
+Always prefer the `.deg` extension when writing scene code. Degrees are intuitive for human readers; the conversion to radians is handled internally. The raw `.radians` property is available when you need to pass a value to a math library that expects radians.
+
+## Using units with Modifier3D
+
+Units compose cleanly with `Modifier3D` transforms. The code from the sample app demonstrates all four relevant operations in one chain:
+
+```kotlin
+Element.Cube(
+    modifier = Modifier3D.Default
+        .rotateY(35f.deg)
+        .rotateZ(18f.deg)
+        .size(1.4f.meters)
+        .position(0f.meters, 0f.meters, (-4f).meters),
+)
+```
+
+Placement of a sphere and a floor plane from the same sample:
+
+```kotlin
+Element.Sphere(
+    modifier = Modifier3D.Default
+        .size(1f.meters)
+        .position(2f.meters, 0f.meters, (-6f).meters),
+)
+
+Element.Plane(
+    modifier = Modifier3D.Default
+        .size(8f.meters, 0.1f.meters, 8f.meters)
+        .position(0f.meters, (-1.2f).meters, (-5f).meters),
+)
+```
+
+The explicit unit suffixes make the intent of each value self-documenting: `(-4f).meters` is unambiguously four meters away from the origin along the Z axis, not four centimeters or four arbitrary units.
+
+## World coordinate system
+
+Spatial uses a **right-handed coordinate system**:
+
+| Axis | Direction |
+|---|---|
+| **+X** | Right |
+| **+Y** | Up |
+| **+Z** | Toward the viewer (out of the screen) |
+
+The orbit camera always looks toward the **world origin** from a position on a sphere. Negative Z values place objects further from the viewer (into the screen). In the sample above, the cube is placed at Z = −4 m and the sphere at Z = −6 m, so the sphere appears behind the cube from the default camera position.
+
+The **default orbit radius** is approximately 10 units. The `zoom` value on `CameraState` acts as a visual magnification factor rather than a literal camera distance: a zoom of `1.0` is the neutral view, higher values make objects appear larger, and lower values make them appear smaller. Renderers are expected to implement zoom by scaling the orbit distance inversely (`baseDistance / zoom`).
+
+## Camera yaw and pitch
+
+The orbit camera is described by three parameters:
+
+| Parameter | Meaning | Range |
+|---|---|---|
+| **Yaw** | Horizontal rotation around the Y axis | Unbounded (wraps at ±180°) |
+| **Pitch** | Vertical tilt | −89° to +89° (clamped) |
+| **Zoom** | Visual magnification | 0.3 – 4.0 |
+
+- **Yaw 0°** means the camera faces along +Z, looking toward the origin from in front.
+- Positive yaw rotates the camera to the right (counter-clockwise when viewed from above).
+- **Pitch 0°** is level with the horizon. Negative pitch tilts the camera downward to look from above; positive pitch tilts it upward to look from below.
+- Pitch is hard-clamped to −89° / +89° (constants `CameraSnapshot.MIN_PITCH_DEGREES` / `CameraSnapshot.MAX_PITCH_DEGREES`) to prevent gimbal lock at the poles.
+- **Zoom 1.0** is the neutral magnification. `CameraSnapshot.MIN_ZOOM = 0.3f` and `CameraSnapshot.MAX_ZOOM = 4.0f`.
+
+Initial camera state is set when creating the state holder:
+
+```kotlin
+val cameraState = rememberCameraState(
+    yaw = 20f.deg,
+    pitch = (-12f).deg,
+    zoom = 1.25f,
+)
+```
+
+<Tip>
+  Use centimeters for small details: `0.5f.cm` equals 5 mm (0.005 m). If you call a `position(x, y, z: Float)` overload that accepts raw floats, the values are assumed to be in **meters** — a value of `1f` means one metre, not one centimetre.
+</Tip>
+
+<Note>
+  `Angle` stores radians internally, but you will almost never read `.radians` directly. Use `.deg` to construct angles and let the library handle the conversion. When comparing angles in tests, compare the `.radians` property or convert both sides to degrees with `(angle.radians * 180f / PI)`.
+</Note>

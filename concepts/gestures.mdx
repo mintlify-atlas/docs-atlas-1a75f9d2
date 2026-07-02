@@ -1,0 +1,143 @@
+---
+title: "Scene Gestures: Touch-Driven Camera Control"
+sidebarTitle: "Gestures"
+description: "Spatial's gesture system maps touch input to camera orbit and pinch zoom using configurable sensitivity modes — Adaptive (default) or Fixed — with no additional wiring required."
+---
+
+Spatial's gesture system is wired directly into the `Scene` composable. Passing a `SceneGestures` value to the `gestures` parameter of `Scene` automatically maps raw touch events on the GL surface to `CameraState` updates — no additional setup, gesture detector, or touch listener is required. The entire touch-to-camera pipeline is handled by a Compose `Modifier` applied internally to the `AndroidView` that hosts the GL surface.
+
+## Gesture modes
+
+The `Gestures` object exposes three factory functions that return a `SceneGestures` configuration value:
+
+### `Gestures.none()`
+
+Disables all touch input on the scene surface. The camera will not respond to any drag or pinch event. Use this when you want to control the camera exclusively through programmatic calls to `CameraState`.
+
+```kotlin
+Scene(
+    modifier = Modifier.fillMaxSize(),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    gestures = Gestures.none(),
+) { /* ... */ }
+```
+
+### `Gestures.orbit(sensitivity)`
+
+Enables one-finger drag-to-orbit. A horizontal drag changes the camera's yaw; a vertical drag changes its pitch. This is the default gesture mode used by `Scene` when no `gestures` parameter is supplied.
+
+```kotlin
+Scene(
+    modifier = Modifier.fillMaxSize(),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    gestures = Gestures.orbit(), // default: Adaptive sensitivity
+) { /* ... */ }
+```
+
+### `Gestures.orbitAndZoom(sensitivity)`
+
+Enables both one-finger orbit **and** two-finger pinch-to-zoom simultaneously. The orbit behavior is identical to `Gestures.orbit()`; a two-finger pinch additionally drives `CameraState.zoomBy()`.
+
+```kotlin
+Scene(
+    modifier = Modifier.fillMaxSize(),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    gestures = Gestures.orbitAndZoom(),
+) { /* ... */ }
+```
+
+## Sensitivity
+
+Both `Gestures.orbit()` and `Gestures.orbitAndZoom()` accept an optional `sensitivity: GestureSensitivity` parameter that controls how touch pixel deltas map to angular camera changes. `GestureSensitivity` is a sealed interface with two implementations:
+
+### `GestureSensitivity.Adaptive` (default)
+
+Scales the effective angular delta dynamically based on the current camera zoom level and scene bounds. When zoomed in, smaller drags produce smaller angular changes, keeping the orbit feel consistent regardless of magnification. No manual tuning is required for typical scenes.
+
+```kotlin
+Gestures.orbit(sensitivity = GestureSensitivity.Adaptive)
+```
+
+### `GestureSensitivity.Fixed(degreesPerPixel: Float)`
+
+Maps each input pixel directly to a fixed number of degrees. This preserves a sharp, predictable orbit response regardless of zoom, which can feel snappier for power users or scenarios where the scene diameter does not change.
+
+```kotlin
+Gestures.orbit(sensitivity = GestureSensitivity.Fixed(degreesPerPixel = 0.3f))
+```
+
+<ParamField path="degreesPerPixel" type="Float">
+  The number of degrees the camera rotates for every pixel of drag distance. Smaller values (e.g. `0.1f`) produce slower, more precise orbiting; larger values (e.g. `0.5f`) produce fast, sweeping rotation.
+</ParamField>
+
+## Code examples
+
+**Default orbit with adaptive sensitivity:**
+
+```kotlin
+Scene(
+    modifier = Modifier.fillMaxSize().weight(1f),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    cameraState = cameraState,
+    gestures = Gestures.orbit(),
+) {
+    Element.Cube(
+        modifier = Modifier3D.Default
+            .size(1.4f.meters)
+            .position(0f.meters, 0f.meters, (-4f).meters),
+    )
+}
+```
+
+**Orbit and zoom with fixed sensitivity:**
+
+```kotlin
+Scene(
+    modifier = Modifier.fillMaxSize(),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    cameraState = cameraState,
+    gestures = Gestures.orbitAndZoom(
+        sensitivity = GestureSensitivity.Fixed(degreesPerPixel = 0.25f),
+    ),
+) {
+    Element.Sphere(
+        modifier = Modifier3D.Default
+            .size(1f.meters)
+            .position(0f.meters, 0f.meters, (-5f).meters),
+    )
+}
+```
+
+## Disabling gestures
+
+Pass `Gestures.none()` when you want a fully programmatic camera — for example, an auto-rotating showcase or a scene where the camera follows game logic:
+
+```kotlin
+val cameraState = rememberCameraState(yaw = 0f.deg, pitch = (-15f).deg, zoom = 1f)
+val scope = rememberCoroutineScope()
+
+LaunchedEffect(Unit) {
+    while (true) {
+        // Slowly orbit the scene automatically
+        cameraState.orbitBy(deltaYawDegrees = 0.5f, deltaPitchDegrees = 0f)
+        delay(16)
+    }
+}
+
+Scene(
+    modifier = Modifier.fillMaxSize(),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    cameraState = cameraState,
+    gestures = Gestures.none(), // user touch has no effect
+) {
+    Element.Cube(modifier = Modifier3D.Default.size(1.5f.meters).position(0f.meters, 0f.meters, (-4f).meters))
+}
+```
+
+<Tip>
+  Use `Gestures.orbitAndZoom()` for scenes where the user needs to inspect fine details up close — pinch zoom lets them get a close-up view without any additional UI controls.
+</Tip>
+
+<Note>
+  The default `GestureSensitivity.Adaptive` automatically adjusts angular response based on zoom level and scene diameter — no manual tuning is needed for most scenes. Only switch to `GestureSensitivity.Fixed` if you need a guaranteed, predictable degrees-per-pixel ratio.
+</Note>

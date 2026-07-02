@@ -1,0 +1,164 @@
+---
+title: "CameraState: Controlling the 3D Orbit Camera"
+sidebarTitle: "Camera"
+description: "CameraState is Spatial's observable, state-driven camera — exposing yaw, pitch, and zoom as Compose state, with orbit, zoom, jump, and animated transition methods."
+---
+
+`CameraState` is Spatial's single source of truth for the 3D orbit camera. It exposes `yaw`, `pitch`, and `zoom` as observable Compose state properties — meaning any composable that reads them will automatically recompose (and the scene will re-render) whenever they change, whether the change comes from a touch gesture, a button press, or a programmatic animation. Under the hood `CameraState` delegates to a `SpatialCamera` runtime, but you interact with it entirely through the stable Compose-friendly API described here.
+
+## Creating camera state
+
+Use `rememberCameraState` to create and remember a `CameraState` across recompositions:
+
+```kotlin
+val cameraState = rememberCameraState(
+    yaw = 20f.deg,
+    pitch = (-12f).deg,
+    zoom = 1.25f,
+)
+```
+
+<ParamField path="yaw" type="Angle" default="0f.deg">
+  Initial horizontal orbit angle, in degrees. Positive values rotate the camera to the right around the scene's Y axis. Use `Float.deg` to construct an `Angle` value.
+</ParamField>
+
+<ParamField path="pitch" type="Angle" default="0f.deg">
+  Initial vertical orbit angle, in degrees. Negative values tilt the camera downward (looking down onto the scene). Clamped to `[-89°, +89°]` to prevent gimbal-lock at the poles.
+</ParamField>
+
+<ParamField path="zoom" type="Float" default="1f">
+  Initial visual magnification factor. Values above `1f` bring the scene closer; values below `1f` push it further away. Clamped to `[0.3, 4.0]`.
+</ParamField>
+
+Pass the created `CameraState` to the `cameraState` parameter of `Scene` — the composable subscribes to it automatically.
+
+## Reading camera values
+
+All three primary state properties are backed by Compose observable state, so you can read them directly in any composable:
+
+```kotlin
+val cameraState = rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f)
+
+// These reads subscribe the composable to changes
+Text("Yaw: ${"%.1f".format(cameraState.yaw.radians * 180f / PI)}°")
+Text("Zoom: ${"%.2f".format(cameraState.zoom)}")
+```
+
+For a non-observable snapshot of all values at a single instant (useful when passing to non-Compose code), call `snapshot()`:
+
+```kotlin
+val snap: CameraSnapshot = cameraState.snapshot()
+val displayText = "yaw=${"%.2f".format(snap.yaw)} " +
+    "pitch=${"%.2f".format(snap.pitch)} " +
+    "zoom=${"%.2f".format(snap.zoom)}"
+Text(displayText)
+```
+
+## Orbit and zoom APIs
+
+`CameraState` provides six imperative control methods. All accept an optional `source: CameraUpdateSource` parameter that identifies the origin of the update (`Gesture`, `Remote`, or `Animation`) — useful when you need to distinguish your own programmatic moves from user-driven ones.
+
+<ParamField path="orbitTo(yaw, pitch, source)" type="fun">
+  Jumps to absolute yaw and pitch angles instantly. Either angle can be omitted to keep the current value.
+
+  ```kotlin
+  cameraState.orbitTo(yaw = 90f.deg, pitch = (-20f).deg)
+  ```
+</ParamField>
+
+<ParamField path="orbitBy(deltaYawDegrees, deltaPitchDegrees, source)" type="fun">
+  Applies a relative orbit delta in degrees. Positive `deltaYawDegrees` rotates right; positive `deltaPitchDegrees` tilts up. Used internally by the gesture system on every drag event.
+
+  ```kotlin
+  cameraState.orbitBy(deltaYawDegrees = 15f, deltaPitchDegrees = -5f)
+  ```
+</ParamField>
+
+<ParamField path="zoomTo(zoom, source)" type="fun">
+  Jumps to an absolute zoom level. The value is clamped to `[0.3, 4.0]`.
+
+  ```kotlin
+  cameraState.zoomTo(2.0f)
+  ```
+</ParamField>
+
+<ParamField path="zoomBy(scaleDelta, source)" type="fun">
+  Applies a multiplicative zoom delta. Values above `1f` zoom in (objects appear larger); values below `1f` zoom out. Used internally by the pinch gesture handler.
+
+  ```kotlin
+  cameraState.zoomBy(scaleDelta = 1.1f) // zoom in 10 %
+  ```
+</ParamField>
+
+<ParamField path="jumpTo(yaw, pitch, zoom, source)" type="fun">
+  Instantly sets yaw, pitch, and zoom together in a single call. Any parameter can be omitted to keep the current value.
+
+  ```kotlin
+  cameraState.jumpTo(yaw = 0f.deg, pitch = 0f.deg, zoom = 1f)
+  ```
+</ParamField>
+
+<ParamField path="animateTo(yaw, pitch, zoom, durationMillis, motion)" type="suspend fun">
+  Smoothly animates the camera to the target yaw, pitch, and zoom. This is a **suspend function** — it must be called from a coroutine and will suspend until the animation completes.
+
+  - `durationMillis` — optional explicit duration. When `null`, the duration is derived from the angular and zoom distance of the move (see `MotionSpec.Adaptive`).
+  - `motion` — a `MotionSpec` value. Use `MotionSpec.Adaptive` (default) for physics-based duration, `MotionSpec.Instant` for an immediate cut, or `MotionSpec.custom(...)` for manual tuning.
+
+  ```kotlin
+  val scope = rememberCoroutineScope()
+
+  Button(onClick = {
+      scope.launch {
+          cameraState.animateTo(
+              yaw = (cameraState.snapshot().yaw + 90f).deg,
+              pitch = (-18f).deg,
+              zoom = 0.9f,
+          )
+      }
+  }) {
+      Text("Rotate +90°")
+  }
+  ```
+</ParamField>
+
+<Note>
+  `animateTo` is a `suspend` function. Always call it inside a `coroutineScope.launch { }` block (or another coroutine context) — do not call it directly from a click lambda or a composable body.
+</Note>
+
+## CameraSnapshot
+
+`CameraSnapshot` is a plain immutable data class returned by `cameraState.snapshot()`. It captures the full camera state at a single point in time and is safe to pass to non-Compose layers such as the OpenGL renderer.
+
+```kotlin
+data class CameraSnapshot(
+    val yaw: Float,       // horizontal orbit angle, degrees
+    val pitch: Float,     // vertical orbit angle, degrees
+    val zoom: Float,      // visual magnification factor
+    val version: Long,    // monotonically increasing change counter
+    val source: CameraUpdateSource, // who triggered this update
+)
+```
+
+A quick read example:
+
+```kotlin
+val snap = cameraState.snapshot()
+Log.d("Camera", "v${snap.version} yaw=${snap.yaw} src=${snap.source}")
+```
+
+`version` increments on every change, making it cheap to detect whether the camera has moved between two frames without comparing float values directly.
+
+## Camera limits
+
+Spatial enforces the following hard limits on camera values, sourced from `CameraSnapshot` constants:
+
+| Property | Minimum | Maximum |
+|---|---|---|
+| `pitch` | `-89°` | `+89°` |
+| `zoom` | `0.3` | `4.0` |
+
+Yaw is unbounded — it wraps freely around the full 360° orbit. All setter methods (`orbitTo`, `jumpTo`, `animateTo`) silently clamp pitch and zoom to these ranges before applying the update.
+
+<Tip>
+  Store `CameraState` at the same composition scope as `Scene` — typically in the composable that owns both the scene and any camera-control UI — so that buttons, gestures, and the scene all share the same instance.
+</Tip>

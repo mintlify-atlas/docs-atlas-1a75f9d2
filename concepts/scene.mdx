@@ -1,0 +1,127 @@
+---
+title: "The Scene Composable: Your 3D Viewport"
+sidebarTitle: "Scene"
+description: "Scene is the root composable that hosts your 3D world inside a Compose layout, wiring together the render host, camera state, gesture handling, and element graph."
+---
+
+`Scene` is the root composable of every Spatial layout. It embeds an OpenGL ES 3.0 surface inside your Compose hierarchy via an `AndroidView`-backed render host, collects all `Element` composables declared in its `content` block into a scene graph, and drives recomposition-triggered rendering. You place `Scene` anywhere in your layout tree — it behaves like any other Compose widget while transparently owning the full 3D pipeline underneath.
+
+## Signature
+
+```kotlin
+@Composable
+fun Scene(
+    modifier: Modifier = Modifier,
+    renderHostFactory: SceneRenderHostFactory,
+    cameraState: CameraState = rememberCameraState(),
+    gestures: SceneGestures = Gestures.orbit(),
+    content: @Composable () -> Unit,
+)
+```
+
+## Parameters
+
+<ParamField path="modifier" type="Modifier" default="Modifier">
+  Standard Jetpack Compose `Modifier` for layout — controls the size, padding, and positioning of the GL surface within your Compose tree. Use `Modifier.fillMaxSize()` or `Modifier.weight(1f)` when placing `Scene` inside a `Column` or `Row`.
+</ParamField>
+
+<ParamField path="renderHostFactory" type="SceneRenderHostFactory" required>
+  Factory that creates the platform-specific GL render host. The host owns the `GLSurfaceView` (or equivalent `View` subclass) and is responsible for issuing OpenGL ES draw calls each frame. Pass `DefaultSceneRenderHostFactory` from the `spatial-compose-runtime-adapter` artifact for the standard implementation.
+</ParamField>
+
+<ParamField path="cameraState" type="CameraState" default="rememberCameraState()">
+  Observable state object that drives the orbit camera — exposing `yaw`, `pitch`, and `zoom` as Compose state. When any of these values change (via gestures or imperative calls) the scene automatically recomposes and re-renders. See [CameraState](/concepts/camera) for the full API.
+</ParamField>
+
+<ParamField path="gestures" type="SceneGestures" default="Gestures.orbit()">
+  Configures which touch gestures are active on the scene surface. The default `Gestures.orbit()` enables one-finger drag-to-orbit. Use `Gestures.orbitAndZoom()` to additionally enable pinch-to-zoom, or `Gestures.none()` to disable all touch input entirely. See [Gestures](/concepts/gestures) for details.
+</ParamField>
+
+<ParamField path="content" type="@Composable () -> Unit" required>
+  The composable block where you declare your 3D elements using `Element.Cube`, `Element.Sphere`, and `Element.Plane`. Elements declared here are collected into the internal scene graph on every recomposition.
+</ParamField>
+
+## Basic usage
+
+The following example places a `Cube` and a `Sphere` in a scene with default orbit gesture handling:
+
+```kotlin
+val cameraState = rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f)
+
+Scene(
+    modifier = Modifier.fillMaxSize(),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    cameraState = cameraState,
+    gestures = Gestures.orbit(),
+) {
+    Element.Cube(
+        modifier = Modifier3D.Default
+            .rotateY(35f.deg)
+            .rotateZ(18f.deg)
+            .size(1.4f.meters)
+            .position(0f.meters, 0f.meters, (-4f).meters),
+    )
+    Element.Sphere(
+        modifier = Modifier3D.Default
+            .size(1f.meters)
+            .position(2f.meters, 0f.meters, (-6f).meters),
+    )
+}
+```
+
+## How Scene works internally
+
+When `Scene` recomposes, it calls `rememberSceneGraph(content)` to execute the `content` lambda in a special composition context. Each `Element` composable within that lambda registers itself as a `SceneNode` — a lightweight descriptor holding the shape type and its `Modifier3D` transform. After collection, the list of `SceneNode`s is mapped to `RenderableNode`s (which include resolved mesh identifiers and float-array transforms) and forwarded to the render host via `renderSceneFrame(renderableNodes, cameraSnapshot)`.
+
+The `AndroidView` `update` callback re-invokes `renderSceneFrame` on every recomposition, ensuring the GPU state always reflects the latest Compose state. There is no separate render loop thread to manage — recomposition drives rendering.
+
+<Note>
+  The `SceneRenderHostHolder` keeps a reference to the active host and disposes it via the `onRelease` callback when the `AndroidView` leaves the composition. You do not need to manage the host lifecycle manually.
+</Note>
+
+## Composing with layout
+
+`Scene` is a regular composable, so you can mix it freely with other Compose widgets. A common pattern is to place it in a `Column` with `Modifier.weight(1f)` so it takes up remaining space above a control panel:
+
+```kotlin
+Column(modifier = Modifier.fillMaxSize()) {
+    Scene(
+        modifier = Modifier
+            .fillMaxSize()
+            .weight(1f),
+        renderHostFactory = DefaultSceneRenderHostFactory,
+        cameraState = cameraState,
+        gestures = Gestures.orbit(),
+    ) {
+        Element.Cube(
+            modifier = Modifier3D.Default
+                .rotateY(35f.deg)
+                .rotateZ(18f.deg)
+                .size(1.4f.meters)
+                .position(0f.meters, 0f.meters, (-4f).meters),
+        )
+        Element.Sphere(
+            modifier = Modifier3D.Default
+                .size(1f.meters)
+                .position(2f.meters, 0f.meters, (-6f).meters),
+        )
+        Element.Plane(
+            modifier = Modifier3D.Default
+                .size(8f.meters, 0.1f.meters, 8f.meters)
+                .position(0f.meters, (-1.2f).meters, (-5f).meters),
+        )
+    }
+
+    // UI controls below the 3D view
+    Column(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Camera: yaw=${cameraSnapshot.yaw} pitch=${cameraSnapshot.pitch}")
+    }
+}
+```
+
+<Tip>
+  Always supply `renderHostFactory` explicitly — it is the only required parameter. Everything else has a sensible default so you can get a scene on screen with minimal setup.
+</Tip>

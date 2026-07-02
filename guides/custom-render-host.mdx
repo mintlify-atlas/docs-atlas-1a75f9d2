@@ -1,0 +1,200 @@
+---
+title: "Implement a Custom SceneRenderHostFactory"
+sidebarTitle: "Custom Render Host"
+description: "Replace Spatial's default OpenGL renderer by implementing SceneRenderHostFactory and SceneRenderHost to supply any View-based rendering backend to a Scene composable."
+---
+
+The `Scene` composable is fully decoupled from its renderer through the `SceneRenderHostFactory` abstraction. Instead of hardcoding OpenGL ES 3.0, `Scene` asks a factory to produce a `SceneRenderHost` — an object that owns a `View` and knows how to render a list of `RenderableNode` values given a `CameraSnapshot`. The default implementation, `DefaultSceneRenderHostFactory`, uses `SpatialGlRenderTarget` backed by OpenGL ES 3.0, but nothing stops you from replacing it with a Canvas 2D renderer, a mock for testing, or any other View-backed backend.
+
+## The interfaces
+
+### SceneRenderHostFactory
+
+```kotlin
+public fun interface SceneRenderHostFactory {
+    fun create(context: Context): SceneRenderHost
+}
+```
+
+`SceneRenderHostFactory` is a functional interface with a single method. `Scene` calls `create` once when its `AndroidView` is first set up, passing the resolved Android `Context`.
+
+### SceneRenderHost
+
+```kotlin
+public interface SceneRenderHost {
+    val view: View
+    fun updateScene(nodes: List<RenderableNode>)
+    fun updateCamera(cameraSnapshot: CameraSnapshot)
+    fun requestFrame()
+    fun dispose()
+}
+```
+
+<ParamField path="view" type="View">
+  The Android `View` that `Scene` embeds inside an `AndroidView` composable. Your implementation must return a stable, non-null `View` that is ready to render as soon as `create` returns.
+</ParamField>
+
+<ParamField path="updateScene" type="(List<RenderableNode>) -> Unit">
+  Called on the main thread whenever the Compose scene graph produces a new list of `RenderableNode` values. Store the list; do not submit it to the GPU here.
+</ParamField>
+
+<ParamField path="updateCamera" type="(CameraSnapshot) -> Unit">
+  Called on the main thread whenever the `CameraState` changes. Store the snapshot for use in the next rendered frame.
+</ParamField>
+
+<ParamField path="requestFrame" type="() -> Unit">
+  Called when a new frame should be rendered. Submit the pending nodes and camera snapshot to your rendering backend here. This is called on the GL thread (or whichever thread your frame scheduler uses).
+</ParamField>
+
+<ParamField path="dispose" type="() -> Unit">
+  Called when the `AndroidView` is released from the composition. Release all GPU resources, threads, and callbacks here.
+</ParamField>
+
+## DefaultSceneRenderHostFactory
+
+The built-in factory ships in the `spatial-compose-runtime-adapter` module:
+
+```kotlin
+public object DefaultSceneRenderHostFactory : SceneRenderHostFactory {
+    override fun create(context: Context): SceneRenderHost =
+        SpatialRuntimeSceneRenderHost(context)
+}
+
+public class SpatialRuntimeSceneRenderHost(context: Context) : SceneRenderHost {
+    private val renderTarget = SpatialGlRenderTarget(context)
+    private val runtimeCamera = SpatialCamera()
+    private val runtime = SpatialRuntime(
+        renderBackend = renderTarget,
+        frameScheduler = ChoreographerFrameScheduler(),
+        cameraRuntime = runtimeCamera,
+    )
+    private var pendingNodes: List<RenderableNode> = emptyList()
+    private var pendingCameraSnapshot: CameraSnapshot = runtimeCamera.snapshot()
+
+    override val view: View get() = renderTarget.view
+
+    init {
+        runtime.onInitialize()
+    }
+
+    override fun updateScene(nodes: List<RenderableNode>) {
+        pendingNodes = nodes
+    }
+
+    override fun updateCamera(cameraSnapshot: CameraSnapshot) {
+        pendingCameraSnapshot = cameraSnapshot
+    }
+
+    override fun requestFrame() {
+        runtime.requestFrame(
+            nodes = pendingNodes,
+            cameraSnapshot = pendingCameraSnapshot,
+        )
+    }
+
+    override fun dispose() {
+        runtime.onShutdown()
+        renderTarget.releaseGlResources()
+    }
+}
+```
+
+The default host wires together three collaborators:
+- **`SpatialGlRenderTarget`** — creates and owns the `GLSurfaceView` and the OpenGL ES 3.0 context.
+- **`SpatialRuntime`** — drives the per-frame render pipeline: uploads geometry, applies transforms, issues draw calls.
+- **`ChoreographerFrameScheduler`** — hooks into Android's `Choreographer` to synchronize frame requests with the display refresh cycle.
+
+## Implementing a custom factory
+
+<Steps>
+  <Step title="Implement SceneRenderHost">
+    Create a class that holds a `View` and processes `RenderableNode` lists. The simplest possible shell stores nodes and a camera snapshot, and renders them when `requestFrame` is called:
+
+    ```kotlin
+    class CanvasRenderHost(context: Context) : SceneRenderHost {
+
+        // Any View subclass works — here we use a custom Canvas-based view
+        private val canvasView = SceneCanvasView(context)
+
+        private var pendingNodes: List<RenderableNode> = emptyList()
+        private var pendingCamera: CameraSnapshot = CameraSnapshot()
+
+        override val view: View get() = canvasView
+
+        override fun updateScene(nodes: List<RenderableNode>) {
+            pendingNodes = nodes
+        }
+
+        override fun updateCamera(cameraSnapshot: CameraSnapshot) {
+            pendingCamera = cameraSnapshot
+        }
+
+        override fun requestFrame() {
+            // Submit pending state to the canvas view for drawing
+            canvasView.submitFrame(pendingNodes, pendingCamera)
+        }
+
+        override fun dispose() {
+            canvasView.release()
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Implement SceneRenderHostFactory">
+    Create a factory object (or class) that instantiates your host. Using a `data object` makes it easy to compare and pass around as a composable parameter:
+
+    ```kotlin
+    object CanvasRenderHostFactory : SceneRenderHostFactory {
+        override fun create(context: Context): SceneRenderHost =
+            CanvasRenderHost(context)
+    }
+    ```
+  </Step>
+
+  <Step title="Pass to Scene">
+    Supply your factory to the `renderHostFactory` parameter of `Scene`:
+
+    ```kotlin
+    Scene(
+        modifier = Modifier.fillMaxSize(),
+        renderHostFactory = CanvasRenderHostFactory,
+        cameraState = cameraState,
+        gestures = Gestures.orbit(),
+    ) {
+        Element.Cube(
+            modifier = Modifier3D.Default
+                .size(1.4f.meters)
+                .position(0f.meters, 0f.meters, (-4f).meters),
+        )
+    }
+    ```
+
+    Spatial will call `CanvasRenderHostFactory.create(context)` once during composition and use the resulting `SceneRenderHost` for the lifetime of that `Scene` instance.
+  </Step>
+</Steps>
+
+## When to use a custom factory
+
+<CardGroup cols={2}>
+  <Card title="Testing with a mock renderer" icon="flask">
+    Swap in a no-op `SceneRenderHost` that records calls to `updateScene` and `updateCamera` without touching the GPU. Your Compose UI tests run without an OpenGL context.
+  </Card>
+  <Card title="Alternative GL libraries" icon="cube">
+    Integrate Vulkan, Metal via JNI, or a third-party scene graph by wrapping it in a `SceneRenderHost`. Spatial's scene graph and camera system remain unchanged.
+  </Card>
+  <Card title="Canvas 2D fallback" icon="pen">
+    Render a simplified 2D projection using Android `Canvas` for devices or configurations where an OpenGL context is unavailable or costly.
+  </Card>
+  <Card title="Debug overlays" icon="bug">
+    Wrap `DefaultSceneRenderHostFactory` in a decorator that draws bounding boxes, node counts, or camera diagnostics on top of the GL output.
+  </Card>
+</CardGroup>
+
+<Warning>
+  `updateScene` and `updateCamera` are called on the Compose **main thread**. Do not perform any heavy GL work inside these methods. Stage your data in plain fields and do all GPU submission inside `requestFrame`, which is invoked on the GL thread (or whichever thread your frame scheduler drives).
+</Warning>
+
+<Note>
+  The `dispose()` method is called when the `AndroidView` is released from composition — for example, when the `Scene` composable leaves the tree. Release all GL resources, textures, and background threads here to avoid memory leaks.
+</Note>

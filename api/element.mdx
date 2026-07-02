@@ -1,0 +1,139 @@
+---
+title: "Element — 3D Primitive Shape Composables"
+sidebarTitle: "Element"
+description: "The Element object exposes Cube, Sphere, and Plane as @Composable functions that declare 3D primitives inside a Scene content block, each accepting a Modifier3D for transforms."
+---
+
+`Element` is an `@Immutable` object in the `com.elitec.spatial_compose` package that exposes three composable primitives — `Cube`, `Sphere`, and `Plane`. All three are declared inside a `Scene` content lambda and accept a [`Modifier3D`](/api/modifier3d) for positioning, rotation, scale, and size. They do not emit any Compose UI; instead they register nodes into the 3D scene graph, which is consumed by the Scene render host on each frame.
+
+## Element.Cube
+
+Declares a unit cube in the scene. By default the cube sits at the world origin with a side length of 1 unit. Use `Modifier3D` to reposition, rotate, and resize it.
+
+### Signature
+
+```kotlin
+@Composable
+fun Element.Cube(modifier: Modifier3D = Modifier3D.Default)
+```
+
+### Parameters
+
+<ParamField path="modifier" type="Modifier3D" default="Modifier3D.Default">
+  3D transform chain applied to this cube. Supports `position`, `rotateX / rotateY / rotateZ`, `scale`, and `size`. See [`Modifier3D`](/api/modifier3d) for the full API.
+</ParamField>
+
+### Example
+
+```kotlin
+Element.Cube(
+    modifier = Modifier3D.Default
+        .rotateY(35f.deg)
+        .rotateZ(18f.deg)
+        .size(1.4f.meters)
+        .position(0f.meters, 0f.meters, (-4f).meters),
+)
+```
+
+---
+
+## Element.Sphere
+
+Declares a UV sphere in the scene. Useful for representing planets, balls, or any rounded 3D object.
+
+### Signature
+
+```kotlin
+@Composable
+fun Element.Sphere(modifier: Modifier3D = Modifier3D.Default)
+```
+
+### Parameters
+
+<ParamField path="modifier" type="Modifier3D" default="Modifier3D.Default">
+  3D transform chain applied to this sphere. Use `size(all)` for a uniform radius, or `size(width, height, depth)` to create an ellipsoid.
+</ParamField>
+
+### Example
+
+```kotlin
+Element.Sphere(
+    modifier = Modifier3D.Default
+        .size(1f.meters)
+        .position(2f.meters, 0f.meters, (-6f).meters),
+)
+```
+
+---
+
+## Element.Plane
+
+Declares a flat rectangular plane in the scene. Useful as floors, walls, platforms, or any large flat surface.
+
+### Signature
+
+```kotlin
+@Composable
+fun Element.Plane(modifier: Modifier3D = Modifier3D.Default)
+```
+
+### Parameters
+
+<ParamField path="modifier" type="Modifier3D" default="Modifier3D.Default">
+  3D transform chain applied to this plane. Use `size(width, height, depth)` to control the plane's dimensions — typically a very small `height` (depth in Y) to keep it flat. Apply `rotateX` to tilt it into a wall or ceiling.
+</ParamField>
+
+### Example
+
+```kotlin
+Element.Plane(
+    modifier = Modifier3D.Default
+        .size(8f.meters, 0.1f.meters, 8f.meters)
+        .position(0f.meters, (-1.2f).meters, (-5f).meters),
+)
+```
+
+---
+
+## Combined example
+
+The following snippet places all three primitives inside a single `Scene` block — matching the Spatial sample app exactly:
+
+```kotlin
+Scene(
+    modifier = Modifier.fillMaxSize().weight(1f),
+    renderHostFactory = DefaultSceneRenderHostFactory,
+    cameraState = rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f),
+    gestures = Gestures.orbit(),
+) {
+    Element.Cube(
+        modifier = Modifier3D.Default
+            .rotateY(35f.deg)
+            .rotateZ(18f.deg)
+            .size(1.4f.meters)
+            .position(0f.meters, 0f.meters, (-4f).meters),
+    )
+    Element.Sphere(
+        modifier = Modifier3D.Default
+            .size(1f.meters)
+            .position(2f.meters, 0f.meters, (-6f).meters),
+    )
+    Element.Plane(
+        modifier = Modifier3D.Default
+            .size(8f.meters, 0.1f.meters, 8f.meters)
+            .position(0f.meters, (-1.2f).meters, (-5f).meters),
+    )
+}
+```
+
+<Note>
+  `Element` composables are collected via `rememberSceneGraph` and do not produce Compose UI. They register nodes in the 3D scene graph that is passed directly to the GL render host. Wrapping them in `Box`, `Column`, or other layout composables has no effect on their 3D position.
+</Note>
+
+<Tip>
+  All position and size values use typed `Distance` units (`meters`, `cm`). Import the extension properties from `com.elitec.spatial_units` — for example `1.4f.meters` or `80f.cm` — so the compiler enforces unit correctness at the call site.
+</Tip>
+
+## Package
+
+`com.elitec.spatial_compose`

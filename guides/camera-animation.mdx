@@ -1,0 +1,179 @@
+---
+title: "Animate the Camera with MotionSpec and animateTo"
+sidebarTitle: "Camera Animation"
+description: "Use CameraState.animateTo with MotionSpec.Adaptive, MotionSpec.Instant, or a custom profile to animate yaw, pitch, and zoom with coroutine-friendly transitions."
+---
+
+Spatial's camera animation system is built on Kotlin coroutines. Rather than fire-and-forget imperative calls, you `launch` a coroutine and `await` the animation to completion. The `animateTo` suspend function on `CameraState` accepts a `MotionSpec` that controls how duration is derived from the angular distance traveled and the zoom delta, and which easing curve is applied to the interpolation.
+
+## animateTo signature
+
+The full signature of `animateTo` as declared in `CameraState`:
+
+```kotlin
+suspend fun animateTo(
+    yaw: Angle = this.yaw,
+    pitch: Angle = this.pitch,
+    zoom: Float = this.zoom,
+    durationMillis: Long? = null,
+    motion: MotionSpec = MotionSpec.Adaptive,
+)
+```
+
+Every parameter has a default that preserves the current camera value, so you only need to specify the axes you want to change. The function is a suspend function — it returns only after the animation completes (or is superseded by a new call).
+
+## MotionSpec options
+
+`MotionSpec` is a sealed class with three variants:
+
+### MotionSpec.Adaptive
+
+The default. Duration is automatically calculated from the angular distance (yaw + pitch combined) and the relative zoom delta. The planner clamps the result to a range of **120 ms – 1 200 ms** and applies **SmoothStep** easing.
+
+```kotlin
+data object Adaptive : MotionSpec(
+    minDurationMillis = 120L,
+    maxDurationMillis = 1_200L,
+    targetAngularVelocityDegreesPerSecond = 180f,
+    targetZoomVelocityPerSecond = 1.75f,
+    easing = MotionEasing.SmoothStep,
+    instant = false,
+)
+```
+
+### MotionSpec.Instant
+
+No animation — the camera jumps to the target values in a single frame. Use this for scene resets, deep-link navigation, or any case where a visible transition would be disorienting.
+
+```kotlin
+data object Instant : MotionSpec(
+    minDurationMillis = 0L,
+    maxDurationMillis = 0L,
+    targetAngularVelocityDegreesPerSecond = Float.POSITIVE_INFINITY,
+    targetZoomVelocityPerSecond = Float.POSITIVE_INFINITY,
+    easing = MotionEasing.Linear,
+    instant = true,
+)
+```
+
+### MotionSpec.custom()
+
+Fine-tune the adaptive planner with explicit bounds and velocity targets:
+
+```kotlin
+companion object {
+    fun custom(
+        minDurationMillis: Long = DefaultAdaptiveAnimationMinDurationMillis,
+        maxDurationMillis: Long = DefaultAdaptiveAnimationMaxDurationMillis,
+        targetAngularVelocityDegreesPerSecond: Float = DefaultTargetAngularVelocityDegreesPerSecond,
+        targetZoomVelocityPerSecond: Float = DefaultTargetZoomVelocityPerSecond,
+        easing: MotionEasing = MotionEasing.SmoothStep,
+        instant: Boolean = false,
+    ): MotionSpec
+}
+```
+
+All defaults match `Adaptive`. Override only the fields you want to tune.
+
+## Basic animation example
+
+The following snippet from `MainActivity` rotates the camera 90° on yaw, adjusts the pitch to −18°, and eases the zoom out slightly — all in one coroutine:
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(
+        yaw = (cameraSnapshot.yaw + 90f).deg,
+        pitch = (-18f).deg,
+        zoom = 0.9f,
+    )
+}
+```
+
+Because no `motion` argument is supplied, `MotionSpec.Adaptive` is used and the duration is derived from the 90° yaw rotation.
+
+## Custom motion profile
+
+Use `MotionSpec.custom()` when you need tighter control over speed or duration bounds — for example, a slow panoramic sweep:
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(
+        yaw = 180f.deg,
+        pitch = 0f.deg,
+        zoom = 1f,
+        motion = MotionSpec.custom(
+            minDurationMillis = 600L,
+            maxDurationMillis = 3_000L,
+            targetAngularVelocityDegreesPerSecond = 60f,  // slow pan
+            targetZoomVelocityPerSecond = 1.0f,
+            easing = MotionEasing.SmoothStep,
+        ),
+    )
+}
+```
+
+## Instant camera jump
+
+Pass `MotionSpec.Instant` to skip the animation entirely:
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(
+        yaw = 0f.deg,
+        pitch = 0f.deg,
+        zoom = 1f,
+        motion = MotionSpec.Instant,
+    )
+}
+```
+
+This is equivalent to calling `jumpTo()` but uses the same `animateTo` call-site, making it easy to toggle between animated and instant transitions by swapping the `motion` argument.
+
+## Animation easing
+
+`MotionEasing` is a single-method functional interface defined in `spatial-motion`:
+
+```kotlin
+fun interface MotionEasing {
+    fun transform(fraction: Float): Float
+
+    companion object {
+        val Linear = MotionEasing { fraction -> fraction }
+        val SmoothStep = MotionEasing { fraction -> smoothStep(fraction) }
+    }
+}
+```
+
+| Easing | Description |
+|---|---|
+| `MotionEasing.SmoothStep` | Applies a cubic S-curve: slow start, fast middle, slow finish. Default for `Adaptive` and `custom`. |
+| `MotionEasing.Linear` | No easing — progress maps 1:1 to elapsed time. Used internally by `Instant`. |
+
+You can also supply any lambda that implements `MotionEasing` to `MotionSpec.custom()`:
+
+```kotlin
+val bouncy = MotionEasing { t -> /* custom curve */ t * t }
+
+cameraState.animateTo(
+    yaw = 45f.deg,
+    motion = MotionSpec.custom(easing = bouncy),
+)
+```
+
+## Shortest-path yaw
+
+`animateTo` automatically takes the shortest rotational path around the yaw axis. The motion planner computes:
+
+```
+delta = ((target - start) % 360 + 540) % 360 - 180
+```
+
+This means a transition from 350° to 10° animates **+20°** (forward) instead of **−340°** (backward). You never need to manually normalize yaw angles before calling `animateTo`.
+
+<Note>
+  `animateTo` is a suspend function — it must be called from inside a `coroutineScope.launch` block. Calling it directly from a click listener without a coroutine scope will cause a compile error.
+</Note>
+
+<Tip>
+  Use `durationMillis = null` (the default) to let `MotionSpec.Adaptive` pick the ideal duration based on distance traveled. Only supply an explicit `durationMillis` when a fixed duration is required by your design spec.
+</Tip>

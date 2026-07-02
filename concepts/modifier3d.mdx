@@ -1,0 +1,96 @@
+---
+title: "Modifier3D: Positioning and Transforming 3D Elements"
+sidebarTitle: "Modifier3D"
+description: "Modifier3D provides a chainable, immutable transform API for 3D elements — controlling position, rotation on each axis, scale, and uniform or per-axis sizing using typed Distance and Angle values."
+---
+
+`Modifier3D` is Spatial's equivalent of Jetpack Compose's `Modifier`, but for 3D transforms. Like its 2D counterpart it is **immutable** — every transform method returns a new `Modifier3D` instance rather than mutating the original, making chains safe to share across recompositions. All positional and size values are expressed as typed `Distance` values (created with `Float.meters` or `Float.cm`) and all rotations are typed `Angle` values (created with `Float.deg`), eliminating unit ambiguity at the call site.
+
+## Available transforms
+
+| Method | Types | Description |
+|---|---|---|
+| `position(x, y, z)` | `Distance, Distance, Distance` | Sets the world-space position of the element. |
+| `position(x, y, z)` | `Float, Float, Float` | Shorthand overload — raw floats are treated as meters. |
+| `rotateX(angle)` | `Angle` | Rotation around the X axis (pitch). |
+| `rotateY(angle)` | `Angle` | Rotation around the Y axis (yaw). |
+| `rotateZ(angle)` | `Angle` | Rotation around the Z axis (roll). |
+| `scale(x, y, z)` | `Distance, Distance, Distance` | Non-uniform scale applied per axis before sizing. |
+| `size(all)` | `Distance` | Uniform size override — same extent on all three axes. |
+| `size(width, height, depth)` | `Distance, Distance, Distance` | Per-axis size override, letting you stretch an element independently on each axis. |
+
+## Chaining transforms
+
+Transform methods chain fluently from `Modifier3D.Default`. Each call returns a new immutable instance, so you build up the full transform in a single expression:
+
+```kotlin
+Element.Cube(
+    modifier = Modifier3D.Default
+        .rotateY(35f.deg)
+        .rotateZ(18f.deg)
+        .size(1.4f.meters)
+        .position(0f.meters, 0f.meters, (-4f).meters),
+)
+```
+
+A per-axis size example for a flat plane (wide, thin, deep):
+
+```kotlin
+Element.Plane(
+    modifier = Modifier3D.Default
+        .size(8f.meters, 0.1f.meters, 8f.meters)
+        .position(0f.meters, (-1.2f).meters, (-5f).meters),
+)
+```
+
+## Default modifier
+
+`Modifier3D.Default` is the zero-transform starting point:
+
+- **Position**: `(0, 0, 0)` — origin
+- **Rotation**: `(0°, 0°, 0°)` — no rotation on any axis
+- **Scale**: `(1m, 1m, 1m)` — 1 meter on each axis
+- **Size**: `null` — uses the shape's intrinsic mesh size scaled by `scale`
+
+When you call any transform method on `Modifier3D.Default` the result inherits all other fields unchanged, so you only specify what you need to change.
+
+```kotlin
+// Uses default position and rotation — only sets a uniform size
+Element.Sphere(
+    modifier = Modifier3D.Default.size(1f.meters),
+)
+```
+
+## Typed units
+
+Spatial uses inline value classes from the `spatial-units` module to represent physical quantities:
+
+- **`Distance`** — wraps a `Float` in meters. Create via `Float.meters` or `Float.cm`.
+- **`Angle`** — wraps a `Float` in radians internally. Create via `Float.deg` (the degrees extension is the primary authoring API).
+
+```kotlin
+// Typed Distance values
+val oneAndAHalfMeters: Distance = 1.5f.meters
+val fiftycentimeters: Distance = 50f.cm
+
+// Typed Angle values
+val quarterTurn: Angle = 90f.deg
+val slightTilt: Angle = 15f.deg
+
+Element.Cube(
+    modifier = Modifier3D.Default
+        .rotateY(quarterTurn)
+        .size(oneAndAHalfMeters)
+        .position((-2f).meters, 0f.meters, (-5f).meters),
+)
+```
+
+Using typed values makes unit mismatches a compile-time error rather than a subtle rendering bug — you cannot accidentally pass a pixel count where a meter value is expected.
+
+<Tip>
+  Always chain from `Modifier3D.Default` as the starting point. Constructing a `Modifier3D` directly is not part of the public API — the internal constructor is marked `internal`.
+</Tip>
+
+<Note>
+  For a broader explanation of Spatial's coordinate system and unit conventions, see the [Units and Coordinates](/guides/units-and-coordinates) guide.
+</Note>

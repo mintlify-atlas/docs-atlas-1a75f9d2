@@ -1,0 +1,196 @@
+---
+title: "spatial-runtime: Frame Scheduling and Camera Sync"
+sidebarTitle: "spatial-runtime"
+description: "SpatialRuntime coordinates frame rendering by syncing CameraSnapshot, dispatching RenderableNodes to the render backend, and scheduling frames via a FrameScheduler."
+---
+
+`SpatialRuntime` is the bridge between the Compose UI layer and the GL renderer. It receives a `RenderBackend`, a `FrameScheduler`, and a `CameraRuntimeContract`, then coordinates frame requests and camera synchronisation. When a frame is due — either because the Choreographer fired or because the scene requested one — `SpatialRuntime` resolves the current camera state, packages the renderable nodes into a `RenderFrame`, and forwards the result to the backend. Application code does not typically construct `SpatialRuntime` directly; it is wired up automatically by `DefaultSceneRenderHostFactory`.
+
+---
+
+## SpatialRuntime constructor
+
+`SpatialRuntime` implements `SpatialRenderLoopContract` from `spatial-core`, meaning it can be dropped into any render loop that understands the platform-agnostic `onInitialize` / `onFrame` / `onShutdown` lifecycle.
+
+```kotlin
+package com.elitec.spatial_runtime
+
+class SpatialRuntime(
+    private val renderBackend: RenderBackend,
+    private val frameScheduler: FrameScheduler,
+    private val cameraRuntime: CameraRuntimeContract,
+) : SpatialRenderLoopContract
+```
+
+<ParamField path="renderBackend" type="RenderBackend">
+  The target that receives a `RenderFrame` on every draw call. In production this is `SpatialGlRenderTarget`, which wraps a `SpatialGlSurfaceView`. A fake or recording implementation can be substituted for testing.
+</ParamField>
+
+<ParamField path="frameScheduler" type="FrameScheduler">
+  Provides the frame timestamp and drives the render loop cadence. The production implementation is `ChoreographerFrameScheduler`; in tests, `requestFrame` can be driven synchronously.
+</ParamField>
+
+<ParamField path="cameraRuntime" type="CameraRuntimeContract">
+  The live camera engine (`SpatialCamera`) that owns the authoritative `CameraSnapshot`. `SpatialRuntime` reads a snapshot on every frame and routes gesture deltas back through this contract.
+</ParamField>
+
+---
+
+## Key methods
+
+### onInitialize()
+
+Marks the runtime as ready to accept frame callbacks. Called once when the surface is created and the GL program is compiled. Frames delivered before `onInitialize()` are silently dropped.
+
+```kotlin
+override fun onInitialize()
+```
+
+### onFrame(snapshot: FrameSnapshot)
+
+The `SpatialRenderLoopContract` single-snapshot entry point. Delegates to the full overload with an empty node list and the current camera snapshot from `cameraRuntime`.
+
+```kotlin
+override fun onFrame(snapshot: FrameSnapshot)
+```
+
+### onFrame(snapshot, nodes, cameraSnapshot)
+
+Full frame entry point. Syncs the camera snapshot, then dispatches a `RenderFrame` to the backend containing all `RenderableNode` instances for this frame.
+
+```kotlin
+fun onFrame(
+    snapshot: FrameSnapshot,
+    nodes: List<RenderableNode>,
+    cameraSnapshot: CameraSnapshot,
+)
+```
+
+<ParamField path="snapshot" type="FrameSnapshot">
+  Carries `frameTimeNanos` and other per-frame values. The `frameTimeNanos` field is forwarded to `RenderFrame`.
+</ParamField>
+
+<ParamField path="nodes" type="List&lt;RenderableNode&gt;">
+  The scene's processed nodes for this frame. An empty list causes the renderer to clear to its "no nodes" color and skip draw calls.
+</ParamField>
+
+<ParamField path="cameraSnapshot" type="CameraSnapshot">
+  The authoritative camera state for this frame. It is synced into `cameraRuntime` before the render call so the GL renderer receives a consistent view matrix.
+</ParamField>
+
+### renderFrame(frameTimeNanos, nodes, cameraSnapshot)
+
+A convenience wrapper that constructs a `FrameSnapshot` from a raw nanosecond timestamp and delegates to `onFrame`. Used when the caller already has the frame time from a Choreographer callback.
+
+```kotlin
+fun renderFrame(
+    frameTimeNanos: Long,
+    nodes: List<RenderableNode>,
+    cameraSnapshot: CameraSnapshot,
+)
+```
+
+### requestFrame(nodes, cameraSnapshot)
+
+Schedules an asynchronous frame via the `FrameScheduler`. When the scheduler fires, it calls `renderFrame` with the scheduled frame time and the provided nodes and camera snapshot. Use this when you want to trigger a render without being inside a Choreographer callback.
+
+```kotlin
+fun requestFrame(
+    nodes: List<RenderableNode>,
+    cameraSnapshot: CameraSnapshot,
+)
+```
+
+### onShutdown()
+
+Marks the runtime as not initialised. Subsequent `onFrame` calls are dropped until `onInitialize()` is called again. Typically invoked when the `GLSurfaceView` surface is destroyed.
+
+```kotlin
+override fun onShutdown()
+```
+
+### onOrbitGesture(delta: OrbitGestureDelta)
+
+Routes an orbit gesture event — produced by `SpatialGestureDispatcher` — into the camera contract as a `CameraDelta` with `CameraUpdateSource.Gesture`. The camera engine normalises and clamps the delta before applying it.
+
+```kotlin
+fun onOrbitGesture(delta: OrbitGestureDelta)
+```
+
+<ParamField path="delta" type="OrbitGestureDelta">
+  Contains `deltaYaw` and `deltaPitch` in degrees, as reported by the gesture detector.
+</ParamField>
+
+### onPinchGesture(delta: PinchZoomDelta)
+
+Routes a pinch-zoom gesture event into the camera contract as a `CameraDelta` with a `zoomScaleDelta` and `CameraUpdateSource.Gesture`.
+
+```kotlin
+fun onPinchGesture(delta: PinchZoomDelta)
+```
+
+<ParamField path="delta" type="PinchZoomDelta">
+  Contains `scaleDelta` — a multiplicative scale factor where `1f` means no change, `> 1f` zooms in, and `< 1f` zooms out.
+</ParamField>
+
+### syncCameraSnapshot(snapshot: CameraSnapshot)
+
+Syncs the runtime camera directly from a `CameraSnapshot` — the canonical `spatial-core` contract type. Called on every `onFrame` invocation and also available to callers that receive camera state from an external source (e.g., a remote user's camera position).
+
+```kotlin
+fun syncCameraSnapshot(snapshot: CameraSnapshot)
+```
+
+### applyCameraDelta(delta, source)
+
+Applies a `CameraDelta` through the `CameraRuntimeContract`, specifying the update source for conflict resolution.
+
+```kotlin
+fun applyCameraDelta(
+    delta: CameraDelta,
+    source: CameraUpdateSource = CameraUpdateSource.Gesture,
+)
+```
+
+<ParamField path="delta" type="CameraDelta">
+  A `CameraDelta` with optional `deltaYaw`, `deltaPitch`, `zoomScaleDelta`, and `motionPolicy` fields.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="Gesture">
+  Identifies the origin of the update for conflict resolution. Defaults to `Gesture`.
+</ParamField>
+
+---
+
+## Integration
+
+In production, `DefaultSceneRenderHostFactory` (in the `spatial-compose-runtime-adapter` module) constructs `SpatialRuntime` by wiring together:
+
+- A `SpatialGlRenderTarget` (wraps `SpatialGlSurfaceView`) as the `RenderBackend`
+- A `ChoreographerFrameScheduler` as the `FrameScheduler`
+- A `SpatialCamera` instance as the `CameraRuntimeContract`
+
+The factory exposes the resulting `SpatialRuntime` as a `SpatialRenderLoopContract` to the Compose scene host, keeping Compose and GL fully decoupled.
+
+```kotlin
+// Conceptual wiring inside DefaultSceneRenderHostFactory (not public API)
+val renderTarget = SpatialGlRenderTarget(context)
+val scheduler = ChoreographerFrameScheduler()
+val camera = SpatialCamera(initialState = initialCameraSnapshot)
+
+val runtime = SpatialRuntime(
+    renderBackend = renderTarget,
+    frameScheduler = scheduler,
+    cameraRuntime = camera,
+)
+```
+
+<Note>
+  Direct construction of `SpatialRuntime` is only needed when implementing a custom `SceneRenderHostFactory` — for example, to substitute a headless renderer for screenshot testing, or to route frames to a video encoder instead of a `GLSurfaceView`.
+</Note>
+
+---
+
+## Package
+
+`com.elitec.spatial_runtime`

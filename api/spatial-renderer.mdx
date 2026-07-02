@@ -1,0 +1,258 @@
+---
+title: "spatial-renderer: OpenGL ES 3.0 Renderer Internals"
+sidebarTitle: "spatial-renderer"
+description: "The spatial-renderer module contains SpatialGlRenderer — the OpenGL ES 3.0 implementation that draws RenderableNode meshes using vertex/fragment shaders, orbit camera matrices, and depth testing."
+---
+
+`spatial-renderer` provides the GL-level rendering implementation behind `DefaultSceneRenderHostFactory`. It owns the full OpenGL ES 3.0 pipeline: shader compilation, VBO/IBO buffer upload, orbit camera matrix construction, and per-node draw calls. It is generally not used directly in application code — when you use `DefaultSceneRenderHostFactory`, the renderer is wired up automatically through `SpatialGlRenderTarget`.
+
+---
+
+## SpatialGlRenderer
+
+`SpatialGlRenderer` is a `GLSurfaceView.Renderer` implementation. Its responsibilities are:
+
+1. **Shader compilation** — on `onSurfaceCreated`, it compiles the GLSL vertex and fragment shader program and resolves the four uniform locations (`uModelMatrix`, `uViewMatrix`, `uProjectionMatrix`, `uColor`).
+2. **Buffer upload** — vertex and index buffers for all registered primitive meshes (`Cube`, `Sphere`, `Plane`) are uploaded to GPU memory once at surface creation via `PrimitiveMeshRegistry.defaultMeshes()`.
+3. **Per-frame drawing** — on `onDrawFrame`, it builds the view and projection matrices from the current `CameraSnapshot`, then iterates over the provided `RenderableNode` list, binding each mesh's VBO/IBO and issuing an indexed (`glDrawElements`) or array (`glDrawArrays`) draw call.
+
+```kotlin
+package com.elitec.spatial_renderer.gl
+
+class SpatialGlRenderer : GLSurfaceView.Renderer {
+
+    /** Invoked on the main thread after the GL surface is ready for the first render pass. */
+    var onSurfaceReadyCallback: (() -> Unit)? = null
+
+    /** Updates the node list consumed on the next GL draw frame. Must be called via queueEvent. */
+    fun updateNodes(newNodes: List<RenderableNode>)
+
+    /** Updates the camera snapshot consumed on the next GL draw frame. Must be called via queueEvent. */
+    fun updateCamera(snapshot: CameraSnapshot)
+
+    /** Releases VBOs, IBOs, and the GL program. Must be called on the GL thread. */
+    fun releaseGlResources()
+
+    // GLSurfaceView.Renderer callbacks — called on the GL thread automatically
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?)
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int)
+    override fun onDrawFrame(gl: GL10?)
+}
+```
+
+<Warning>
+  All methods on `SpatialGlRenderer` that touch GL state — including `updateNodes`, `updateCamera`, and `releaseGlResources` — must be called on the GL thread. The `GLSurfaceView.Renderer` callbacks (`onSurfaceCreated`, `onSurfaceChanged`, `onDrawFrame`) are already on the GL thread. For calls originating from the main thread, use `GLSurfaceView.queueEvent { … }`.
+</Warning>
+
+---
+
+## Orbit camera
+
+The renderer interprets `CameraSnapshot.zoom` as a visual magnification factor and converts it to an orbital camera distance inversely. This means a zoom of `2f` halves the distance, making objects appear twice as large, and a zoom of `0.5f` doubles the distance, making objects appear half as large.
+
+```kotlin
+internal fun orbitDistanceForVisualZoom(
+    zoom: Float,
+    baseDistance: Float = 10f,
+): Float
+```
+
+The orbit distance is computed as:
+
+```kotlin
+val orbitDistance = baseDistance / zoom  // baseDistance = 10f
+```
+
+The eye position is then derived using spherical coordinates from the current `yaw` and `pitch` angles:
+
+```kotlin
+val eyeX = (orbitDistance * sin(yaw.toRadians()) * cos(pitch.toRadians())).toFloat()
+val eyeY = (orbitDistance * sin(pitch.toRadians())).toFloat()
+val eyeZ = (orbitDistance * cos(yaw.toRadians()) * cos(pitch.toRadians())).toFloat()
+```
+
+`orbitDistanceForVisualZoom` clamps `zoom` to `[CameraSnapshot.MIN_ZOOM, CameraSnapshot.MAX_ZOOM]` and treats non-finite zoom values as `1f` to prevent NaN/Inf from entering the matrix computation.
+
+---
+
+## Shader program
+
+The renderer uses a minimal GLSL ES 3.0 shader pair — one vertex shader and one fragment shader — compiled once at surface creation.
+
+### Vertex shader
+
+The vertex shader applies the full model → view → projection transform chain. The `aPosition` attribute carries the XYZ (and implicitly W = 1) vertex coordinates from the VBO.
+
+```glsl
+#version 300 es
+
+layout (location = 0) in vec4 aPosition;
+
+uniform mat4 uModelMatrix;
+uniform mat4 uViewMatrix;
+uniform mat4 uProjectionMatrix;
+
+void main() {
+    gl_Position = uProjectionMatrix * uViewMatrix * uModelMatrix * aPosition;
+}
+```
+
+### Fragment shader
+
+The fragment shader outputs a flat, constant color from the `uColor` uniform. There is no lighting, texturing, or interpolation — every fragment of a given mesh receives the same `MaterialData` RGBA color.
+
+```glsl
+#version 300 es
+
+precision mediump float;
+out vec4 fragColor;
+uniform vec4 uColor;
+
+void main() {
+    fragColor = uColor;
+}
+```
+
+The four uniforms resolved at program link time are:
+
+| Uniform | GLSL type | Set from |
+|---------|-----------|----------|
+| `uModelMatrix` | `mat4` | `RenderableNode.modelMatrix` |
+| `uViewMatrix` | `mat4` | Orbit camera `setLookAtM` |
+| `uProjectionMatrix` | `mat4` | `Matrix.perspectiveM` (45° FoV) |
+| `uColor` | `vec4` | `RenderableNode.material.r/g/b/a` |
+
+<Note>
+  The fragment shader uses flat shading via a uniform — there is no per-vertex color attribute. Future shading modes (e.g., Gouraud, PBR) would require new shader programs and extended `MaterialData` contracts.
+</Note>
+
+---
+
+## Primitive meshes
+
+At surface creation, `SpatialGlRenderer` populates its mesh buffer map by calling `PrimitiveMeshRegistry.defaultMeshes()`, which registers the three built-in primitive meshes:
+
+| Mesh ID | Description |
+|---------|-------------|
+| `"Cube"` | Unit cube centered at the origin, drawn with indexed triangles. |
+| `"Sphere"` | UV sphere approximation, drawn with indexed triangles. |
+| `"Plane"` | Unit quad in the XZ plane, drawn with indexed triangles. |
+
+Each `MeshData` entry is converted to a pair of GPU buffers (`GlMeshBuffers`) containing a VBO for vertex positions and, where applicable, an IBO for triangle indices. The `meshId` string in every `RenderableNode` must match one of these registered keys; unrecognised IDs are skipped with a warning log.
+
+```kotlin
+// Inside PrimitiveMeshRegistry companion
+fun defaultMeshes(): Map<String, MeshData>
+```
+
+To support custom meshes, extend `PrimitiveMeshRegistry` with additional entries before surface creation.
+
+---
+
+## SpatialGlSurfaceView and SpatialGlRenderTarget
+
+`SpatialGlSurfaceView` wraps `SpatialGlRenderer` inside a standard `GLSurfaceView`, configuring EGL context version 3 and `RENDERMODE_WHEN_DIRTY` so frames are drawn only when explicitly requested.
+
+```kotlin
+class SpatialGlSurfaceView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : GLSurfaceView(context, attrs) {
+
+    fun updateScene(nodes: List<RenderableNode>)
+    fun updateCamera(cameraSnapshot: CameraSnapshot)
+    fun render(frame: RenderFrame)
+    fun releaseGlResources()
+}
+```
+
+`SpatialGlRenderTarget` wraps `SpatialGlSurfaceView` and implements `RenderBackend`, providing the `render(frame: RenderFrame)` entry point consumed by `SpatialRuntime`. It also exposes the underlying `View` for embedding in a Compose or View hierarchy.
+
+```kotlin
+class SpatialGlRenderTarget @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : RenderBackend {
+
+    val view: View
+
+    override fun render(frame: RenderFrame)
+    fun releaseGlResources()
+}
+```
+
+---
+
+## RenderContracts
+
+The contracts in `com.elitec.spatial_renderer.render` define the minimal interface surface between `SpatialRuntime` and the GL layer. They contain no Android or OpenGL imports, keeping `spatial-runtime` independent of the concrete GL implementation.
+
+### RenderBackend
+
+```kotlin
+interface RenderBackend {
+    fun render(frame: RenderFrame)
+}
+```
+
+Implemented by `SpatialGlRenderTarget` in production. Any object that accepts a `RenderFrame` and draws or records it qualifies.
+
+### FrameScheduler
+
+```kotlin
+interface FrameScheduler {
+    fun requestFrame(onFrame: (RenderFrame) -> Unit)
+}
+```
+
+Implemented by `ChoreographerFrameScheduler`, which calls `onFrame` immediately with the current `System.nanoTime()` as the frame timestamp. In a true Choreographer integration the callback would be deferred to the next vsync.
+
+### RenderFrame
+
+```kotlin
+data class RenderFrame(
+    val frameTimeNanos: Long,
+    val nodes: List<RenderableNode> = emptyList(),
+    val resources: List<GpuResourceHandle> = emptyList(),
+    val cameraState: CameraSnapshot = CameraSnapshot(),
+)
+```
+
+<ParamField path="frameTimeNanos" type="Long">
+  Nanosecond timestamp for this frame, forwarded from the Choreographer or `System.nanoTime()`.
+</ParamField>
+
+<ParamField path="nodes" type="List&lt;RenderableNode&gt;">
+  The scene's processed nodes. An empty list causes the renderer to skip draw calls.
+</ParamField>
+
+<ParamField path="resources" type="List&lt;GpuResourceHandle&gt;">
+  Optional GPU resource handles for explicit lifetime management. Currently unused by the built-in renderer.
+</ParamField>
+
+<ParamField path="cameraState" type="CameraSnapshot" default="CameraSnapshot()">
+  The camera state snapshot for this frame. The renderer uses `yaw`, `pitch`, and `zoom` to construct the orbit view matrix.
+</ParamField>
+
+### GpuResourceHandle
+
+```kotlin
+interface GpuResourceHandle {
+    val id: String
+    fun release()
+}
+```
+
+An opaque handle for a GPU-side resource (texture, buffer, framebuffer). Calling `release()` marks the resource for deletion on the GL thread. `OpenGlResourceHandle` is the built-in implementation.
+
+---
+
+## Package
+
+`com.elitec.spatial_renderer`
+
+| Sub-package | Contents |
+|-------------|----------|
+| `com.elitec.spatial_renderer.gl` | `SpatialGlRenderer`, `SpatialGlSurfaceView`, `SpatialGlRenderTarget`, `PrimitiveMeshRegistry` |
+| `com.elitec.spatial_renderer.render` | `RenderBackend`, `FrameScheduler`, `RenderFrame`, `GpuResourceHandle` |
+| `com.elitec.spatial_renderer.adapter` | `DefaultRenderBackend`, `ChoreographerFrameScheduler`, `OpenGlResourceHandle` |

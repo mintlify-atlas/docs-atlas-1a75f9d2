@@ -1,0 +1,375 @@
+---
+title: "spatial-core: Shared Contracts and Value Types"
+sidebarTitle: "spatial-core"
+description: "The spatial-core module defines the shared immutable contracts — CameraSnapshot, RenderableNode, MaterialData, LightData, Vec3, Color4, Mat4 — used across all Spatial modules."
+---
+
+`spatial-core` is the foundational module in Spatial's multi-module architecture. It contains only pure Kotlin value types and interfaces — no Android, no OpenGL, no Compose dependencies. Every other module references `spatial-core`; the dependency always flows inward toward this module, never the reverse. This keeps the shared contracts stable and independently testable on any JVM target.
+
+---
+
+## CameraSnapshot
+
+`CameraSnapshot` is the single immutable value exchanged between the Compose UI layer, the camera engine, and the renderer to represent the current orbital camera state. It carries yaw, pitch, and zoom, plus a monotonically increasing version counter and the source of the last update.
+
+```kotlin
+package com.elitec.spatial_core.camera
+
+enum class CameraUpdateSource {
+    Gesture,
+    Remote,
+    Animation,
+}
+
+data class CameraSnapshot(
+    val yaw: Float = 0f,
+    val pitch: Float = 0f,
+    val zoom: Float = 1f,
+    val version: Long = 0L,
+    val source: CameraUpdateSource = CameraUpdateSource.Gesture,
+) {
+    companion object {
+        const val MIN_PITCH_DEGREES = -89f
+        const val MAX_PITCH_DEGREES = 89f
+        const val MIN_ZOOM = 0.3f
+        const val MAX_ZOOM = 4f
+    }
+}
+```
+
+<ParamField path="yaw" type="Float" default="0f">
+  Horizontal rotation of the orbit camera, in degrees. Unbounded — the camera engine normalises wrap-around internally.
+</ParamField>
+
+<ParamField path="pitch" type="Float" default="0f">
+  Vertical rotation of the orbit camera, in degrees. Clamped to `[-89°, 89°]` by the camera engine.
+</ParamField>
+
+<ParamField path="zoom" type="Float" default="1f">
+  Visual magnification factor. Values greater than `1f` make the scene appear closer/larger; values below `1f` make it appear farther/smaller. Clamped to `[MIN_ZOOM, MAX_ZOOM]` (`0.3f`–`4f`). Renderers convert this value to an orbital distance inversely — for example, `baseDistance / zoom`.
+</ParamField>
+
+<ParamField path="version" type="Long" default="0L">
+  Monotonically increasing counter incremented on every camera mutation. Used by the camera engine for conflict resolution when two updates arrive in the same frame.
+</ParamField>
+
+<ParamField path="source" type="CameraUpdateSource" default="Gesture">
+  Identifies who produced this update. When two updates share the same `version`, the camera engine resolves conflicts by source precedence: `Gesture` > `Remote` > `Animation`.
+</ParamField>
+
+### CameraUpdateSource
+
+| Value | Description |
+|-------|-------------|
+| `Gesture` | Produced by a touch gesture (orbit drag, pinch-to-zoom). Highest conflict-resolution precedence. |
+| `Remote` | Produced by an external caller (e.g., a programmatic camera sync from a server event). |
+| `Animation` | Produced by an animated transition (`animateTo`). Lowest precedence. |
+
+### Constants
+
+| Constant | Value | Meaning |
+|----------|-------|---------|
+| `MIN_PITCH_DEGREES` | `-89f` | Lower bound for pitch, preventing gimbal lock at the nadir. |
+| `MAX_PITCH_DEGREES` | `89f` | Upper bound for pitch, preventing gimbal lock at the zenith. |
+| `MIN_ZOOM` | `0.3f` | Minimum allowed visual magnification. |
+| `MAX_ZOOM` | `4f` | Maximum allowed visual magnification. |
+
+<Tip>
+  `CameraSnapshot` is a pure data class with no Android or OpenGL imports, so it can be created and asserted in unit tests without Robolectric or an emulator.
+</Tip>
+
+---
+
+## RenderableNode
+
+`RenderableNode` is the processed node type produced by the scene graph and consumed by the renderer. It is deliberately thin — it carries only the information a renderer needs to draw one object: which mesh to draw, where to place it, and what color to apply.
+
+```kotlin
+package com.elitec.spatial_core.scene
+
+data class RenderableNode(
+    val meshId: String,
+    val modelMatrix: FloatArray = FloatArray(16) { if (it % 5 == 0) 1f else 0f },
+    val material: MaterialData = MaterialData(),
+)
+```
+
+<ParamField path="meshId" type="String">
+  Identifies the primitive mesh in the renderer's `PrimitiveMeshRegistry`. Built-in values are `"Cube"`, `"Sphere"`, and `"Plane"`. An unrecognised `meshId` causes the renderer to skip the node with a warning log.
+</ParamField>
+
+<ParamField path="modelMatrix" type="FloatArray">
+  Column-major 4×4 model-to-world transform matrix. Defaults to the identity matrix. The renderer multiplies this by the view and projection matrices from the camera.
+</ParamField>
+
+<ParamField path="material" type="MaterialData">
+  Surface color for this node. Defaults to `MaterialData()` which is an 80%-gray opaque color.
+</ParamField>
+
+<Note>
+  `RenderableNode` overrides `equals` and `hashCode` to use `FloatArray.contentEquals` for `modelMatrix`, ensuring structural equality works correctly for list diffing.
+</Note>
+
+---
+
+## MaterialData
+
+`MaterialData` carries per-node RGBA surface color through the render pipeline. It is defined in `spatial-core` so the scene graph and renderer can share it without a direct dependency on each other.
+
+```kotlin
+package com.elitec.spatial_core.scene
+
+data class MaterialData(
+    val r: Float = 0.8f,
+    val g: Float = 0.8f,
+    val b: Float = 0.8f,
+    val a: Float = 1.0f,
+)
+```
+
+<ParamField path="r" type="Float" default="0.8f">
+  Red channel in the range `[0f, 1f]`.
+</ParamField>
+
+<ParamField path="g" type="Float" default="0.8f">
+  Green channel in the range `[0f, 1f]`.
+</ParamField>
+
+<ParamField path="b" type="Float" default="0.8f">
+  Blue channel in the range `[0f, 1f]`.
+</ParamField>
+
+<ParamField path="a" type="Float" default="1.0f">
+  Alpha channel in the range `[0f, 1f]`. `1.0f` is fully opaque.
+</ParamField>
+
+The built-in renderer passes `r`, `g`, `b`, `a` directly to the `uColor` GLSL uniform, producing flat (unlit) shading. Future material types may extend this contract.
+
+---
+
+## LightData
+
+`LightData` is a shared metadata type for scene lighting. It is defined in `spatial-core` and available to scene-graph and lighting modules, but it is **not yet consumed** by the built-in renderer.
+
+```kotlin
+package com.elitec.spatial_core.scene
+
+data class LightData(
+    val dirX: Float = 0f,
+    val dirY: Float = -1f,
+    val dirZ: Float = 0f,
+    val intensity: Float = 1f,
+    val r: Float = 1f,
+    val g: Float = 1f,
+    val b: Float = 1f,
+)
+```
+
+<ParamField path="dirX" type="Float" default="0f">
+  X component of the light's direction vector (world space).
+</ParamField>
+
+<ParamField path="dirY" type="Float" default="-1f">
+  Y component. The default `-1f` represents a light pointing straight down.
+</ParamField>
+
+<ParamField path="dirZ" type="Float" default="0f">
+  Z component of the light's direction vector (world space).
+</ParamField>
+
+<ParamField path="intensity" type="Float" default="1f">
+  Scalar intensity multiplier.
+</ParamField>
+
+<ParamField path="r" type="Float" default="1f">
+  Red channel of the light color.
+</ParamField>
+
+<ParamField path="g" type="Float" default="1f">
+  Green channel of the light color.
+</ParamField>
+
+<ParamField path="b" type="Float" default="1f">
+  Blue channel of the light color.
+</ParamField>
+
+<Note>
+  The built-in `SpatialGlRenderer` uses a flat (unlit) fragment shader and does not evaluate `LightData` at render time. This type is reserved for a future physically-based or Gouraud-shaded rendering path.
+</Note>
+
+---
+
+## Value types (render)
+
+These immutable value types are defined in `ValueTypes.kt` and are used throughout the render pipeline wherever geometric or color data needs to cross module boundaries without shared mutable state.
+
+### Vec3
+
+An immutable three-component float vector. Used for camera positions, directions, and translation components in render snapshots.
+
+```kotlin
+package com.elitec.spatial_core.render
+
+data class Vec3(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+) {
+    companion object {
+        val ZERO = Vec3(0f, 0f, 0f)
+    }
+}
+```
+
+### Color4
+
+An immutable RGBA color value. Used as the clear color in `FrameSnapshot` and as a typed alternative to raw float arrays wherever color data is exchanged between modules.
+
+```kotlin
+package com.elitec.spatial_core.render
+
+data class Color4(
+    val r: Float,
+    val g: Float,
+    val b: Float,
+    val a: Float,
+) {
+    companion object {
+        val BLACK = Color4(0f, 0f, 0f, 1f)
+    }
+}
+```
+
+### Mat4
+
+An immutable 4×4 column-major float matrix. The internal `FloatArray` is copied defensively on construction — `Mat4` never exposes a reference to a mutable array.
+
+```kotlin
+package com.elitec.spatial_core.render
+
+class Mat4 private constructor(
+    private val values: FloatArray,
+) {
+    fun toFloatArray(): FloatArray = values.copyOf()
+
+    operator fun get(index: Int): Float = values[index]
+
+    companion object {
+        fun identity(): Mat4
+
+        fun from(raw: FloatArray): Mat4  // requires raw.size == 16
+    }
+}
+```
+
+<ParamField path="Mat4.identity()" type="companion fun">
+  Returns a new identity matrix (diagonal `1f`, all other elements `0f`).
+</ParamField>
+
+<ParamField path="Mat4.from(raw)" type="companion fun">
+  Creates a `Mat4` from a 16-element `FloatArray`. Throws `IllegalArgumentException` if `raw.size != 16`. The array is copied defensively; subsequent mutations to `raw` do not affect the returned `Mat4`.
+</ParamField>
+
+<Tip>
+  Use `mat4.toFloatArray()` when you need to pass matrix data to a GL uniform call — it returns a fresh copy, so the renderer cannot accidentally observe mid-frame mutations.
+</Tip>
+
+---
+
+## FrameSnapshot
+
+`FrameSnapshot` is the per-frame immutable value delivered to `SpatialRenderLoopContract.onFrame()`. It bundles all the information the renderer needs to draw one frame: timing, the camera's view-projection matrix, camera position, clear color, and any stable resource references.
+
+```kotlin
+package com.elitec.spatial_core.render
+
+data class FrameSnapshot(
+    val frameTimeNanos: Long,
+    val viewProjection: Mat4 = Mat4.identity(),
+    val cameraPosition: Vec3 = Vec3.ZERO,
+    val clearColor: Color4 = Color4.BLACK,
+    val resources: StableFrameResources = StableFrameResources.empty(),
+)
+```
+
+<ParamField path="frameTimeNanos" type="Long">
+  Nanosecond timestamp for this frame, typically sourced from the Choreographer or `System.nanoTime()`. Used for animation interpolation and frame-rate diagnostics.
+</ParamField>
+
+<ParamField path="viewProjection" type="Mat4" default="Mat4.identity()">
+  Pre-multiplied view × projection matrix. Defaults to identity when the runtime constructs a lightweight snapshot without a fully resolved camera.
+</ParamField>
+
+<ParamField path="cameraPosition" type="Vec3" default="Vec3.ZERO">
+  Camera position in world space, available to shaders that require it (e.g., specular lighting, fog).
+</ParamField>
+
+<ParamField path="clearColor" type="Color4" default="Color4.BLACK">
+  The color used to clear the framebuffer before drawing. The built-in renderer overrides this internally based on node/program readiness; this field is available for custom renderers.
+</ParamField>
+
+<ParamField path="resources" type="StableFrameResources" default="StableFrameResources.empty()">
+  A stable, allocation-efficient container of mesh ID strings that avoids creating a new `List` every frame. The renderer iterates over this to resolve GPU buffers without triggering GC pressure at 60 fps.
+</ParamField>
+
+### StableFrameResources
+
+`StableFrameResources` is a fixed-capacity, reusable iterable backed by a nullable `Array<String?>`. It is designed for render-loop use where per-frame `List` allocation would be wasteful.
+
+```kotlin
+class StableFrameResources private constructor(...) : Iterable<String> {
+    val size: Int
+
+    operator fun get(index: Int): String
+
+    fun copyAndResize(newCapacity: Int): StableFrameResources
+
+    companion object {
+        fun empty(capacity: Int = 0): StableFrameResources
+
+        fun copyFrom(
+            source: Collection<String>,
+            target: StableFrameResources? = null,
+        ): StableFrameResources
+    }
+}
+```
+
+`StableFrameResources.copyFrom` reuses `target`'s backing array when its capacity is sufficient, avoiding allocation on frames where the mesh count has not grown.
+
+---
+
+## InputContracts
+
+The input contracts in `com.elitec.spatial_core.input` define how gesture events flow from the gesture layer to the camera engine.
+
+```kotlin
+package com.elitec.spatial_core.input
+
+data class OrbitDelta(
+    val deltaYaw: Float,
+    val deltaPitch: Float,
+)
+
+data class ZoomDelta(
+    val scaleFactor: Float,
+)
+
+interface InputEventSink {
+    fun onOrbit(delta: OrbitDelta)
+    fun onZoom(delta: ZoomDelta)
+}
+```
+
+`InputEventSink` is implemented by any module that consumes gesture events — typically the camera engine. The gesture dispatcher produces `OrbitDelta` and `ZoomDelta` values and delivers them through this interface without knowing anything about the camera implementation.
+
+---
+
+## Package
+
+| Package | Contents |
+|---------|----------|
+| `com.elitec.spatial_core.camera` | `CameraSnapshot`, `CameraUpdateSource` |
+| `com.elitec.spatial_core.scene` | `RenderableNode`, `MaterialData`, `LightData` |
+| `com.elitec.spatial_core.render` | `Vec3`, `Color4`, `Mat4`, `FrameSnapshot`, `StableFrameResources`, `SpatialRenderLoopContract` |
+| `com.elitec.spatial_core.input` | `OrbitDelta`, `ZoomDelta`, `InputEventSink` |

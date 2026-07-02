@@ -1,0 +1,99 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Spatial",
+  "projectDescription": "A declarative 3D rendering library for Android that wraps OpenGL ES behind a Jetpack Compose-inspired API of composable scenes, elements, modifiers, and camera state.",
+  "theme": "luma",
+  "primaryColor": "#4595db",
+  "lightColor": "#5ebf9e",
+  "darkColor": "#7c7c7c",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/scene",
+              "concepts/elements",
+              "concepts/modifier3d",
+              "concepts/camera",
+              "concepts/gestures"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/camera-animation",
+              "guides/custom-render-host",
+              "guides/lighting",
+              "guides/units-and-coordinates"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Compose API",
+            "pages": [
+              "api/scene-composable",
+              "api/element",
+              "api/modifier3d",
+              "api/camera-state",
+              "api/gestures-api",
+              "api/motion-spec"
+            ]
+          },
+          {
+            "group": "Modules",
+            "pages": [
+              "api/spatial-core",
+              "api/spatial-runtime",
+              "api/spatial-renderer",
+              "api/spatial-units"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Declarative 3D scene API modeled after Jetpack Compose — no OpenGL boilerplate",
+    "First-class primitive shapes: Cube, Sphere, and Plane with Modifier3D transforms",
+    "Orbit and pinch-zoom gesture handling with adaptive or fixed sensitivity",
+    "State-driven CameraState with animate/orbit/zoom/jump APIs and coroutine support",
+    "Adaptive MotionSpec that auto-calculates animation duration from angular and zoom distance",
+    "Clean multi-module architecture — spatial-core contracts decouple UI, camera, gesture, and renderer",
+    "OpenGL ES 3.0 renderer hidden behind SceneRenderHostFactory for easy swap-out",
+    "Typed spatial units — Distance (meters/cm) and Angle (degrees/radians) for all 3D transforms"
+  ],
+  "publicApiSurface": [
+    "Scene(modifier, renderHostFactory, cameraState, gestures, content)",
+    "Element.Cube(modifier: Modifier3D)",
+    "Element.Sphere(modifier: Modifier3D)",
+    "Element.Plane(modifier: Modifier3D)",
+    "Modifier3D.position(x, y, z) / rotateX/Y/Z(angle) / scale(x, y, z) / size(all)",
+    "rememberCameraState(yaw, pitch, zoom)",
+    "CameraState.orbitTo / orbitBy / zoomTo / zoomBy / jumpTo / animateTo",
+    "Gestures.none() / Gestures.orbit(sensitivity) / Gestures.orbitAndZoom(sensitivity)",
+    "GestureSensitivity.Adaptive / GestureSensitivity.Fixed(degreesPerPixel)",
+    "MotionSpec.Adaptive / MotionSpec.Instant / MotionSpec.custom(...)",
+    "DefaultSceneRenderHostFactory (spatial-compose-runtime-adapter)",
+    "SceneRenderHostFactory (interface for custom render backends)",
+    "Light.directional(dirX, dirY, dirZ, intensity, r, g, b)",
+    "Distance — Float.meters / Float.cm extension values",
+    "Angle — Float.deg extension value",
+    "CameraSnapshot(yaw, pitch, zoom, version, source)",
+    "SpatialCamera / SpatialRuntime / SpatialGestureDispatcher"
+  ]
+}

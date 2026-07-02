@@ -1,0 +1,158 @@
+---
+title: "Spatial Architecture: Modules, Contracts, and Data Flow"
+sidebarTitle: "Architecture"
+description: "An overview of Spatial's multi-module Gradle architecture, the contract interfaces that decouple UI from rendering, and how a frame flows from Compose state to OpenGL draw call."
+---
+
+Spatial is organized as a layered, multi-module Gradle project. The **Compose UI layer** (`spatial-compose`) exposes the declarative scene API and owns gesture handling and camera state. The **camera and gesture layer** (`spatial-camera`, `spatial-gesture`, `spatial-motion`) converts raw touch events and animation requests into normalized `CameraSnapshot` values. The **runtime layer** (`spatial-runtime`) owns frame scheduling and syncs camera snapshots to the render backend each frame. The **renderer layer** (`spatial-renderer`) consumes `RenderableNode` lists and `CameraSnapshot` values to issue OpenGL ES 3.0 draw calls. All four layers exchange data exclusively through the shared, zero-dependency types in **`spatial-core`**, which means no layer has a compile-time dependency on any layer above or below it — only on `spatial-core`.
+
+## Module Dependency Graph
+
+The following diagram shows the compile-time dependency direction between Gradle modules. An arrow means "depends on."
+
+```text
+app
+ ├── spatial-compose
+ │    ├── spatial-core          (CameraSnapshot, RenderableNode, contracts)
+ │    ├── spatial-camera        (SpatialCamera, CameraRuntimeContract)
+ │    ├── spatial-gesture       (OrbitGestureDelta, PinchZoomDelta)
+ │    ├── spatial-motion        (resolveCameraMotionPlan, MotionEasing)
+ │    └── spatial-units         (Distance / meters, Angle / deg)
+ │
+ └── spatial-compose-runtime-adapter
+      ├── spatial-compose       (SceneRenderHostFactory contract)
+      ├── spatial-camera        (SpatialCamera)
+      ├── spatial-runtime       (SpatialRuntime, requestFrame)
+      │    ├── spatial-core
+      │    ├── spatial-camera
+      │    ├── spatial-gesture
+      │    └── spatial-renderer  (RenderBackend, FrameScheduler)
+      │         ├── spatial-core
+      │         ├── spatial-geometry
+      │         └── spatial-material
+      └── spatial-renderer
+```
+
+`spatial-core` sits at the bottom of every chain. It has no Android, Compose, or OpenGL dependencies, which means it can be compiled and unit-tested on the JVM without an emulator.
+
+## Layer Responsibilities
+
+### Compose UI — `spatial-compose`
+
+`spatial-compose` is the only module your UI code imports directly. It provides:
+
+- **`Scene { }`** — a `@Composable` that internally calls `rememberSceneGraph(content)` to collect `SceneNode` entries emitted by `Element.*` calls, maps them to `RenderableNode` values via `SceneNode.toRenderableNode()`, and passes the list to the render host on every recomposition through `renderSceneFrame()`.
+- **`Element`** — a namespace object with `Cube`, `Sphere`, and `Plane` composables. Each call registers a `SceneNode` (shape + `Modifier3D`) in the current `SceneContentScope` during the Compose composition pass.
+- **`Modifier3D`** — an immutable value class that accumulates `position`, `rotation`, and `size` in typed `Distance` and `Angle` units. It is resolved into a 4×4 model matrix (`FloatArray(16)`) by `Modifier3D.toModelMatrix()` before being stored in `RenderableNode.modelMatrix`.
+- **`rememberCameraState(yaw, pitch, zoom)`** — returns a `CameraState` that holds a mutable `CameraSnapshot` as Compose state. When the snapshot changes (from a gesture or an animation), Compose recomposes `Scene` and the new snapshot is forwarded to the render host.
+- **Gesture wiring** — `Modifier.sceneGestureInput(cameraState, gestures, sceneNodes, viewportSize)` attaches pointer-event processing that feeds `OrbitGestureDelta` and `PinchZoomDelta` values into `cameraState` on each touch event, completing the input loop without any manual `MotionEvent` handling in your app.
+
+### Camera — `spatial-camera`
+
+`SpatialCamera` is the single source of truth for camera state at runtime. It implements `CameraRuntimeContract`, which defines the following atomic operations:
+
+```kotlin
+interface CameraRuntimeContract {
+    fun syncSnapshot(snapshot: CameraSnapshot)
+    fun applyDelta(delta: CameraDelta, source: CameraUpdateSource)
+    fun orbitTo(yaw: Float, pitch: Float, source: CameraUpdateSource)
+    fun zoomTo(zoom: Float, source: CameraUpdateSource)
+    fun jumpTo(yaw: Float, pitch: Float, zoom: Float, source: CameraUpdateSource)
+    suspend fun animateTo(yaw: Float, pitch: Float, zoom: Float, motion: CameraAnimationSpec)
+    fun snapshot(): CameraSnapshot
+}
+```
+
+`SpatialCamera` enforces pitch clamping (`-89°` to `89°`), zoom clamping (`0.3` to `4.0`), per-step delta limits, and conflict resolution by `CameraUpdateSource` precedence (`Gesture > Remote > Animation`). The `animateTo` suspension function drives a `CameraAnimationScheduler` (default: `FixedStepCameraAnimationScheduler`) with eased progress steps produced by `resolveCameraMotionPlan` from `spatial-motion`.
+
+### Gesture — `spatial-gesture`
+
+`spatial-gesture` owns the data types that describe gesture-derived camera intent: `OrbitGestureDelta` (deltaYaw, deltaPitch) and `PinchZoomDelta` (scaleDelta). These are produced by `spatial-compose`'s gesture-input modifier after converting raw pixel distances into degree deltas through `resolveOrbitGestureDelta` and `resolvePinchZoomScaleDelta`. The gesture layer itself has no dependency on Compose or OpenGL; it operates purely on geometry inputs and emits typed delta values.
+
+### Motion — `spatial-motion`
+
+`resolveCameraMotionPlan` takes a start snapshot, a target position, and a `CameraMotionProfile` (velocity, easing, duration bounds) and returns a `CameraMotionPlan` with a computed duration in milliseconds and a clamped target. `MotionEasing` provides interpolation curves (`SmoothStep`, `Linear`). The `MotionSpec` sealed class in `spatial-compose` wraps these into three convenient policies: `MotionSpec.Adaptive` (duration derived from angular distance), `MotionSpec.Instant` (zero-duration jump), and `MotionSpec.Custom` (explicit velocity and easing).
+
+### Runtime — `spatial-runtime`
+
+`SpatialRuntime` is the coordinator between frame scheduling and the render backend:
+
+```kotlin
+class SpatialRuntime(
+    private val renderBackend: RenderBackend,
+    private val frameScheduler: FrameScheduler,
+    private val cameraRuntime: CameraRuntimeContract,
+)
+```
+
+When `requestFrame(nodes, cameraSnapshot)` is called by the adapter layer, `SpatialRuntime` asks `FrameScheduler` (backed by Android's `Choreographer` in production) to invoke `renderFrame` on the next VSYNC. Inside that callback it syncs the latest `CameraSnapshot` into `SpatialCamera`, then calls `renderBackend.render(RenderFrame(...))`. The separation of frame *scheduling* from frame *execution* keeps the rendering pipeline jank-free: if the Compose layer produces multiple state updates between two VSYNC signals, only the most recent snapshot reaches the GPU.
+
+### Renderer — `spatial-renderer`
+
+`SpatialGlRenderer` implements `GLSurfaceView.Renderer`:
+
+- **`onSurfaceCreated`** — compiles and links the GLSL vertex and fragment shader program, then uploads vertex and index buffers for every registered primitive mesh into GPU-side VBOs using `GLES30.glGenBuffers` / `GLES30.glBufferData`.
+- **`onSurfaceChanged`** — updates the viewport dimensions and recalculates the aspect ratio for the perspective projection matrix.
+- **`onDrawFrame`** — clears the framebuffer, computes the orbit camera's eye position from `CameraSnapshot.yaw`, `pitch`, and `zoom` (where `orbitDistance = baseDistance / zoom`), sets the view and projection uniforms via `glUniformMatrix4fv`, then iterates over the `RenderableNode` list and issues one `glDrawElements` call per node, uploading each node's `modelMatrix` and `material` color as uniforms.
+
+`SpatialGlRenderTarget` wraps `SpatialGlSurfaceView` (a `GLSurfaceView`) and the `SpatialGlRenderer`, and exposes the `RenderBackend` contract consumed by `SpatialRuntime`.
+
+### Core Contracts — `spatial-core`
+
+`spatial-core` contains only immutable data types and interface contracts with no Android, Compose, or GL imports:
+
+| Type | Purpose |
+|---|---|
+| `CameraSnapshot` | Immutable yaw/pitch/zoom + version + source. The single value exchanged between every layer. |
+| `CameraUpdateSource` | Enum: `Gesture`, `Remote`, `Animation`. Drives conflict resolution in `SpatialCamera`. |
+| `RenderableNode` | meshId + modelMatrix (`FloatArray(16)`) + `MaterialData`. The output of the scene graph and the input of the renderer. |
+| `MaterialData` | RGBA floats describing a node's surface color. |
+| `LightData` | Directional light direction and intensity. Shared contract for future lighting pipeline. |
+| `SpatialRenderLoopContract` | `onInitialize`, `onFrame`, `onShutdown` — the lifecycle contract implemented by `SpatialRuntime`. |
+
+## Frame Lifecycle
+
+The following steps describe the complete journey from a Compose state change to pixels on screen.
+
+<Steps>
+  <Step title="Compose recomposition">
+    A gesture or `animateTo` call mutates `CameraState`, which holds a Compose `MutableState<CameraSnapshot>`. Compose schedules a recomposition of `Scene`.
+  </Step>
+  <Step title="rememberSceneGraph">
+    During recomposition, `rememberSceneGraph(content)` re-runs the `content` lambda inside a `CompositionLocalProvider`. Each `Element.Cube / Sphere / Plane` call registers a `SceneNode` (shape + `Modifier3D`) into the ambient `SceneContentScope`.
+  </Step>
+  <Step title="SceneNode.toRenderableNode">
+    The collected `List<SceneNode>` is mapped to `List<RenderableNode>` by calling `SceneNode.toRenderableNode()` on each entry. This resolves `Modifier3D` into a 4×4 model matrix via `Modifier3D.toModelMatrix()` and attaches the shape's default `MaterialData`.
+  </Step>
+  <Step title="renderSceneFrame">
+    `AndroidView`'s `update` block calls `renderHostHolder.host?.renderSceneFrame(renderableNodes, cameraSnapshot)`, which calls `updateScene(nodes)`, `updateCamera(snapshot)`, and then `requestFrame()` on the `SceneRenderHost`.
+  </Step>
+  <Step title="SpatialRuntime.requestFrame">
+    `DefaultSceneRenderHostFactory`'s `SpatialRuntimeSceneRenderHost.requestFrame()` delegates to `SpatialRuntime.requestFrame(nodes, cameraSnapshot)`, which asks `ChoreographerFrameScheduler` to schedule `renderFrame` on the next VSYNC callback.
+  </Step>
+  <Step title="SpatialGlRenderer.onDrawFrame">
+    On the GL thread, `SpatialRuntime.renderFrame` calls `renderBackend.render(RenderFrame(...))`, which triggers `SpatialGlRenderer.onDrawFrame`. The renderer syncs the camera snapshot, rebuilds the orbit view matrix, sets shader uniforms, and issues one `glDrawElements` call per `RenderableNode`.
+  </Step>
+</Steps>
+
+## Swapping the Renderer
+
+The Compose layer references only the `SceneRenderHostFactory` functional interface and the `SceneRenderHost` interface, both defined in `spatial-compose` and depending only on `spatial-core` types:
+
+```kotlin
+// spatial-compose/scene/SceneRenderHostFactory.kt
+fun interface SceneRenderHostFactory {
+    fun create(context: Context): SceneRenderHost
+}
+
+// spatial-compose/scene/SceneRenderHost.kt
+interface SceneRenderHost {
+    val view: View
+    fun updateScene(nodes: List<RenderableNode>)
+    fun updateCamera(cameraSnapshot: CameraSnapshot)
+    fun requestFrame()
+    fun dispose()
+}
+```
+
+`DefaultSceneRenderHostFactory` (in `spatial-compose-runtime-adapter`) is the production implementation — it instantiates `SpatialGlRenderTarget`, `SpatialCamera`, and `SpatialRuntime`, then wires them together inside `SpatialRuntimeSceneRenderHost`. To use a different backend — for example, a stub renderer in instrumented tests or a future Vulkan backend — implement `SceneRenderHostFactory` and `SceneRenderHost` and pass your factory to the `renderHostFactory` parameter of `Scene { }`. The rest of the Compose API, including gesture handling and camera animation, is entirely unaffected.

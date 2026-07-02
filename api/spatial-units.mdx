@@ -1,0 +1,158 @@
+---
+title: "spatial-units: Typed Distance and Angle Values"
+sidebarTitle: "spatial-units"
+description: "The spatial-units module provides Distance and Angle Kotlin inline value classes with extension properties (meters, cm, deg) for type-safe 3D transforms in Modifier3D and CameraState."
+---
+
+`spatial-units` is a small, pure-Kotlin module that defines two inline value classes: `Distance` and `Angle`. These types appear throughout Spatial's public API wherever a spatial measurement is required, making the unit of measurement explicit and preventing accidental mixing of meters and pixels, or degrees and radians. Because both classes are `@JvmInline value class`, they have zero runtime overhead — at the JVM level they are erased to the underlying `Float`.
+
+---
+
+## Distance
+
+`Distance` represents a length in world space. The internal representation is always meters; the companion factory functions perform any necessary unit conversion at construction time.
+
+```kotlin
+package com.elitec.spatial_units
+
+@JvmInline
+value class Distance private constructor(val meters: Float) {
+    companion object {
+        fun meters(value: Float): Distance = Distance(value)
+        fun centimeters(value: Float): Distance = Distance(value / 100f)
+    }
+
+    operator fun plus(other: Distance): Distance = Distance(meters + other.meters)
+    operator fun minus(other: Distance): Distance = Distance(meters - other.meters)
+}
+```
+
+### Companion factory functions
+
+<ParamField path="Distance.meters(value)" type="companion fun">
+  Creates a `Distance` from a value already expressed in meters. No conversion is applied.
+
+  ```kotlin
+  val twoMeters: Distance = Distance.meters(2f)
+  ```
+</ParamField>
+
+<ParamField path="Distance.centimeters(value)" type="companion fun">
+  Creates a `Distance` from a value in centimeters. Divides by `100f` to store as meters.
+
+  ```kotlin
+  val halfMeter: Distance = Distance.centimeters(50f)
+  ```
+</ParamField>
+
+### Operators
+
+<ParamField path="plus(other: Distance)" type="operator fun">
+  Returns a new `Distance` equal to `this.meters + other.meters`. Both operands must already be `Distance` — the type system prevents adding meters to pixels.
+
+  ```kotlin
+  val total: Distance = 1f.meters + 50f.cm  // 1.5 meters
+  ```
+</ParamField>
+
+<ParamField path="minus(other: Distance)" type="operator fun">
+  Returns a new `Distance` equal to `this.meters - other.meters`.
+
+  ```kotlin
+  val gap: Distance = 2f.meters - 30f.cm  // 1.7 meters
+  ```
+</ParamField>
+
+---
+
+## Angle
+
+`Angle` represents a rotation. The internal representation is always radians; the `degrees` factory converts at construction time.
+
+```kotlin
+package com.elitec.spatial_units
+
+@JvmInline
+value class Angle private constructor(val radians: Float) {
+    companion object {
+        fun radians(value: Float): Angle = Angle(value)
+        fun degrees(value: Float): Angle = Angle((value * PI / 180.0).toFloat())
+    }
+}
+```
+
+### Companion factory functions
+
+<ParamField path="Angle.radians(value)" type="companion fun">
+  Creates an `Angle` from a value already in radians.
+
+  ```kotlin
+  val halfPi: Angle = Angle.radians(PI.toFloat() / 2f)
+  ```
+</ParamField>
+
+<ParamField path="Angle.degrees(value)" type="companion fun">
+  Creates an `Angle` from a value in degrees. Converts to radians using `value × π / 180`.
+
+  ```kotlin
+  val rightAngle: Angle = Angle.degrees(90f)
+  ```
+</ParamField>
+
+---
+
+## Extension properties
+
+Kotlin extension properties are provided for both `Int` and `Float` receivers, enabling idiomatic literal syntax throughout the API.
+
+| Extension | Receiver | Returns | Equivalent factory call |
+|-----------|----------|---------|------------------------|
+| `meters` | `Int` | `Distance` | `Distance.meters(toFloat())` |
+| `meters` | `Float` | `Distance` | `Distance.meters(this)` |
+| `cm` | `Int` | `Distance` | `Distance.centimeters(toFloat())` |
+| `cm` | `Float` | `Distance` | `Distance.centimeters(this)` |
+| `deg` | `Int` | `Angle` | `Angle.degrees(toFloat())` |
+| `deg` | `Float` | `Angle` | `Angle.degrees(this)` |
+
+```kotlin
+val Int.meters: Distance get() = Distance.meters(toFloat())
+val Float.meters: Distance get() = Distance.meters(this)
+val Int.cm: Distance get() = Distance.centimeters(toFloat())
+val Float.cm: Distance get() = Distance.centimeters(this)
+val Int.deg: Angle get() = Angle.degrees(toFloat())
+val Float.deg: Angle get() = Angle.degrees(this)
+```
+
+---
+
+## Usage examples
+
+```kotlin
+// Distance literals
+val halfMeter: Distance = 0.5f.meters
+val fiveCm: Distance = 5f.cm
+val combined: Distance = 1f.meters + 50f.cm  // 1.5 meters
+
+// Angle literals
+val quarterTurn: Angle = 90f.deg
+val smallTilt: Angle = (-12f).deg
+
+// In Modifier3D
+Modifier3D.Default
+    .size(1.5f.meters)
+    .position((-2f).meters, 0f.meters, (-5f).meters)
+    .rotateY(45f.deg)
+
+// In rememberCameraState
+rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f)
+```
+
+<Tip>
+  Because `Distance` and `Angle` are inline value classes, they have zero runtime overhead compared to using raw `Float` values. The compiler erases the wrapper entirely — no object allocation, no boxing, no extra field access.
+</Tip>
+
+---
+
+## Package
+
+`com.elitec.spatial_units`

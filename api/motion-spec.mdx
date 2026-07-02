@@ -1,0 +1,222 @@
+---
+title: "MotionSpec — Camera Animation Profile"
+sidebarTitle: "MotionSpec"
+description: "MotionSpec controls how CameraState.animateTo calculates animation duration and easing — choose Adaptive, Instant, or a fully custom profile for camera transitions."
+---
+
+`MotionSpec` is a sealed class in `com.elitec.spatial_compose` that describes how camera animations behave when you call [`CameraState.animateTo`](/api/camera-state#animateto-suspend). It controls two things: how long the animation should take, and which easing curve should be applied to interpolate between the start and end states. Pass a `MotionSpec` to the `motion` parameter of `animateTo` — the default is `MotionSpec.Adaptive`.
+
+## MotionSpec.Adaptive
+
+```kotlin
+data object MotionSpec.Adaptive : MotionSpec(
+    minDurationMillis = 120L,
+    maxDurationMillis = 1200L,
+    targetAngularVelocityDegreesPerSecond = 180f,
+    targetZoomVelocityPerSecond = 1.75f,
+    easing = MotionEasing.SmoothStep,
+    instant = false,
+)
+```
+
+The **recommended default**. Duration is computed dynamically from the angular distance (combined yaw and pitch delta) and the relative zoom change, using the configured velocity targets. A small orbit jump produces a short animation; a 180-degree sweep produces a longer one, always clamped between 120 ms and 1 200 ms. The `SmoothStep` easing curve gives the motion a natural ease-in / ease-out feel.
+
+| Property | Value |
+|---|---|
+| Minimum duration | 120 ms |
+| Maximum duration | 1 200 ms |
+| Target angular velocity | 180 °/s |
+| Target zoom velocity | 1.75 /s |
+| Easing | SmoothStep |
+
+```kotlin
+scope.launch {
+    // Adaptive is the default — these two calls are identical:
+    cameraState.animateTo(yaw = 90f.deg, pitch = (-20f).deg, zoom = 1.5f)
+    cameraState.animateTo(yaw = 90f.deg, pitch = (-20f).deg, zoom = 1.5f, motion = MotionSpec.Adaptive)
+}
+```
+
+---
+
+## MotionSpec.Instant
+
+```kotlin
+data object MotionSpec.Instant : MotionSpec(
+    minDurationMillis = 0L,
+    maxDurationMillis = 0L,
+    targetAngularVelocityDegreesPerSecond = Float.POSITIVE_INFINITY,
+    targetZoomVelocityPerSecond = Float.POSITIVE_INFINITY,
+    easing = MotionEasing.Linear,
+    instant = true,
+)
+```
+
+Zero-duration — the camera teleports to the target position in the next frame. Functionally equivalent to calling `CameraState.jumpTo(...)` but expressed through the `animateTo` API for consistency when building motion pipelines.
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(
+        yaw = 0f.deg,
+        pitch = 0f.deg,
+        zoom = 1f,
+        motion = MotionSpec.Instant,
+    )
+}
+```
+
+<Note>
+  Even though `MotionSpec.Instant` passes through `animateTo`, it still suspends briefly (one frame) before the update is reflected in the observable state. For fire-and-forget instant jumps, prefer `CameraState.jumpTo` directly.
+</Note>
+
+---
+
+## MotionSpec.custom
+
+The `custom` companion factory lets you fine-tune every parameter of the adaptive duration algorithm. It returns a `MotionSpec.Custom` instance — a concrete subclass of `MotionSpec`.
+
+```kotlin
+companion object {
+    fun custom(
+        minDurationMillis: Long = 120L,
+        maxDurationMillis: Long = 1200L,
+        targetAngularVelocityDegreesPerSecond: Float = 180f,
+        targetZoomVelocityPerSecond: Float = 1.75f,
+        easing: MotionEasing = MotionEasing.SmoothStep,
+        instant: Boolean = false,
+    ): MotionSpec
+}
+```
+
+<ParamField path="minDurationMillis" type="Long" default="120L">
+  The floor for any computed animation duration, in milliseconds. The adaptive planner never produces an animation shorter than this value, preventing sub-perceptual flashes.
+</ParamField>
+
+<ParamField path="maxDurationMillis" type="Long" default="1200L">
+  The ceiling for any computed animation duration, in milliseconds. Even a 360-degree orbit will never exceed this value.
+</ParamField>
+
+<ParamField path="targetAngularVelocityDegreesPerSecond" type="Float" default="180f">
+  The desired angular speed of the camera during the animation, in degrees per second. The planner divides the angular distance by this velocity to derive a base duration. Lower values produce slower, more cinematic transitions; higher values produce snappier ones.
+</ParamField>
+
+<ParamField path="targetZoomVelocityPerSecond" type="Float" default="1.75f">
+  The desired zoom speed during the animation, expressed as relative zoom units per second (using a log-scale distance). The planner takes the maximum of the angular and zoom durations, so a large zoom change can extend the animation independently of the orbit angle change.
+</ParamField>
+
+<ParamField path="easing" type="MotionEasing" default="MotionEasing.SmoothStep">
+  The interpolation curve applied to the animation progress fraction. See [MotionEasing](#motioneasing) for built-in options and custom lambda usage.
+</ParamField>
+
+<ParamField path="instant" type="Boolean" default="false">
+  When `true`, the animation is treated as a zero-duration jump regardless of all other parameters. This is the `MotionSpec.Instant` fast path exposed through the custom API for programmatic convenience.
+</ParamField>
+
+---
+
+## MotionEasing
+
+`MotionEasing` is a `fun interface` that maps a linear animation progress fraction `[0f … 1f]` to a visual progress fraction. It lives in `com.elitec.spatial_motion`.
+
+```kotlin
+fun interface MotionEasing {
+    fun transform(fraction: Float): Float
+}
+```
+
+### Built-in values
+
+| Value | Description |
+|---|---|
+| `MotionEasing.Linear` | Identity mapping — constant speed throughout the animation. |
+| `MotionEasing.SmoothStep` | Cubic S-curve (`t² × (3 − 2t)`) — ease-in at the start and ease-out at the end. Used by `MotionSpec.Adaptive`. |
+
+### Custom easing
+
+Because `MotionEasing` is a `fun interface`, you can supply any lambda as a custom easing curve:
+
+```kotlin
+val bouncyEasing = MotionEasing { fraction ->
+    // simple overshoot: go slightly past 1 then snap back
+    fraction * fraction * (2.5f - 1.5f * fraction)
+}
+
+val spec = MotionSpec.custom(
+    minDurationMillis = 200L,
+    maxDurationMillis = 800L,
+    easing = bouncyEasing,
+)
+```
+
+---
+
+## Code examples
+
+### Default adaptive motion
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(
+        yaw = (cameraState.snapshot().yaw + 90f).deg,
+        pitch = (-18f).deg,
+        zoom = 0.9f,
+        // motion = MotionSpec.Adaptive is the implicit default
+    )
+}
+```
+
+### Instant jump via animateTo
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(
+        yaw = 0f.deg,
+        pitch = 0f.deg,
+        zoom = 1f,
+        motion = MotionSpec.Instant,
+    )
+}
+```
+
+### Slow cinematic sweep with custom spec
+
+```kotlin
+val cinematicMotion = MotionSpec.custom(
+    minDurationMillis = 600L,
+    maxDurationMillis = 3000L,
+    targetAngularVelocityDegreesPerSecond = 40f,
+    targetZoomVelocityPerSecond = 0.5f,
+    easing = MotionEasing.SmoothStep,
+)
+
+scope.launch {
+    cameraState.animateTo(
+        yaw = 180f.deg,
+        pitch = (-30f).deg,
+        zoom = 1.8f,
+        motion = cinematicMotion,
+    )
+}
+```
+
+### Chaining animations sequentially
+
+```kotlin
+scope.launch {
+    cameraState.animateTo(yaw = 90f.deg, pitch = 0f.deg)
+    // First animation completes before the second begins
+    cameraState.animateTo(yaw = 180f.deg, pitch = (-30f).deg, zoom = 2f)
+}
+```
+
+<Tip>
+  Because `animateTo` is a suspend function, sequential `launch` calls in the same coroutine naturally chain — no callbacks or listeners required.
+</Tip>
+
+<Warning>
+  Calling `jumpTo`, `orbitTo`, or any other non-suspending camera method while an `animateTo` is in progress will immediately override the animation target. If you need to cancel an in-flight animation, cancel its coroutine job before issuing a new command.
+</Warning>
+
+## Package
+
+`com.elitec.spatial_compose`

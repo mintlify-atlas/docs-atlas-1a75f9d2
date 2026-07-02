@@ -1,47 +1,146 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with Spatial in Your Android App"
+sidebarTitle: "Quickstart"
+description: "Add Spatial to an Android project and render your first 3D scene with Cube, Sphere, and Plane elements in under 5 minutes."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
+In this guide you will add Spatial to an existing Android project and render an interactive 3D scene containing a `Cube`, a `Sphere`, and a `Plane`. By the end you will have a live OpenGL ES 3.0 surface embedded inside a Compose layout, controlled by a one-finger orbit gesture, with a button that smoothly animates the camera to a new position.
 
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+<Info>
+  **Requirements**
 
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+  - Android **API 24** (Android 7.0) or higher (`minSdk = 24`)
+  - Device or emulator that supports **OpenGL ES 3.0**
+  - **Kotlin** project with **Jetpack Compose** already configured
+  - AGP **9.x** or higher (the sample uses `9.2.1`)
+</Info>
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+  <Step title="Add the modules">
+    Include the two consumer-facing Spatial modules in your app's `build.gradle.kts`. `spatial-compose` provides the Compose API; `spatial-compose-runtime-adapter` wires the default OpenGL ES 3.0 backend.
 
-    ```bash
-    npm install your-package
+    ```kotlin build.gradle.kts
+    dependencies {
+        implementation(project(":spatial-compose"))
+        implementation(project(":spatial-compose-runtime-adapter"))
+
+        // Typed units — needed for .meters and .deg extensions
+        implementation(project(":spatial-units"))
+    }
+    ```
+
+    <Tip>
+      If Spatial is published as a library artifact rather than a local module, replace each `project(":...")` with the corresponding Maven coordinate.
+    </Tip>
+  </Step>
+
+  <Step title="Create your first Scene">
+    Replace your composable's content with a `Scene` block. The example below is taken directly from the sample app's `SpatialRendererHost` composable in `MainActivity.kt`. It creates a camera state with an initial yaw/pitch/zoom, attaches `Gestures.orbit()` for one-finger orbit control, and places three primitives at typed meter positions.
+
+    ```kotlin MainActivity.kt
+    import com.elitec.spatial_compose.Element
+    import com.elitec.spatial_compose.Gestures
+    import com.elitec.spatial_compose.Modifier3D
+    import com.elitec.spatial_compose.Scene
+    import com.elitec.spatial_compose.rememberCameraState
+    import com.elitec.spatial_compose_runtime_adapter.DefaultSceneRenderHostFactory
+    import com.elitec.spatial_units.deg
+    import com.elitec.spatial_units.meters
+
+    @Composable
+    fun SpatialRendererHost(modifier: Modifier = Modifier) {
+        val cameraState = rememberCameraState(
+            yaw = 20f.deg,
+            pitch = (-12f).deg,
+            zoom = 1.25f,
+        )
+        val scope = rememberCoroutineScope()
+        val cameraSnapshot = cameraState.snapshot()
+
+        Column(modifier = modifier) {
+            Scene(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
+                renderHostFactory = DefaultSceneRenderHostFactory,
+                cameraState = cameraState,
+                gestures = Gestures.orbit(),
+            ) {
+                Element.Cube(
+                    modifier = Modifier3D.Default
+                        .rotateY(35f.deg)
+                        .rotateZ(18f.deg)
+                        .size(1.4f.meters)
+                        .position(0f.meters, 0f.meters, (-4f).meters),
+                )
+                Element.Sphere(
+                    modifier = Modifier3D.Default
+                        .size(1f.meters)
+                        .position(2f.meters, 0f.meters, (-6f).meters),
+                )
+                Element.Plane(
+                    modifier = Modifier3D.Default
+                        .size(8f.meters, 0.1f.meters, 8f.meters)
+                        .position(0f.meters, (-1.2f).meters, (-5f).meters),
+                )
+            }
+        }
+    }
     ```
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
 
-    ```bash
-    your-cli init
-    ```
+  <Step title="Run the app">
+    Build and deploy to a device or emulator that supports OpenGL ES 3.0. You should see a dark blue 3D scene with a rotated cube in the center, a sphere to its right, and a flat plane below them acting as a ground surface. Drag one finger across the scene to orbit the camera around the origin. The viewport size is detected automatically and the GL surface is managed entirely by Spatial.
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
 
-    ```bash
-    your-cli start
+  <Step title="Animate the camera">
+    To programmatically fly the camera to a new position, launch a coroutine and call `cameraState.animateTo()`. The animation duration is calculated adaptively from the angular distance and zoom delta by `spatial-motion`, and the interpolation curve defaults to `MotionEasing.SmoothStep`.
+
+    ```kotlin MainActivity.kt
+    Button(
+        onClick = {
+            scope.launch {
+                cameraState.animateTo(
+                    yaw = (cameraSnapshot.yaw + 90f).deg,
+                    pitch = (-18f).deg,
+                    zoom = 0.9f,
+                )
+            }
+        },
+    ) {
+        Text("Animate camera")
+    }
     ```
+
+    `animateTo` is a suspending function. It returns once the camera has reached the target position, so you can chain multiple calls sequentially inside the same coroutine if needed.
   </Step>
 </Steps>
 
 <Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+  `Modifier3D` calls are fully chainable. Start from `Modifier3D.Default` and chain `.size()`, `.position()`, `.rotateX()`, `.rotateY()`, and `.rotateZ()` in any order. All positional and size arguments use typed `Distance` values (`Float.meters`) and all rotation arguments use typed `Angle` values (`Float.deg`), so there is no ambiguity about units.
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+  ```kotlin
+  Modifier3D.Default
+      .size(1.4f.meters)
+      .position(0f.meters, 0f.meters, (-4f).meters)
+      .rotateY(35f.deg)
+      .rotateZ(18f.deg)
+  ```
 </Tip>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Scene" icon="layer-group" href="/concepts/scene">
+    Learn how the `Scene` composable builds a scene graph, bridges Compose state to OpenGL, and handles viewport sizing and GL surface lifecycle.
+  </Card>
+  <Card title="Elements" icon="cube" href="/concepts/elements">
+    Explore the `Element.Cube`, `Element.Sphere`, and `Element.Plane` primitives, how they map to mesh IDs, and how to add custom shapes.
+  </Card>
+  <Card title="Modifier3D" icon="sliders" href="/concepts/modifier3d">
+    Deep-dive into `Modifier3D` — how position, rotation, scale, and size are resolved into a 4×4 model matrix that is uploaded to the GPU each frame.
+  </Card>
+  <Card title="Camera" icon="video" href="/concepts/camera">
+    Understand `CameraState`, `CameraSnapshot`, orbit gestures, pinch-zoom, and how `animateTo` drives the `SpatialCamera` engine through the `MotionSpec` pipeline.
+  </Card>
+</CardGroup>
