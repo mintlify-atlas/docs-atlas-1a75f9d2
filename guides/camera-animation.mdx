@@ -1,7 +1,7 @@
 ---
-title: "Animate the Camera with MotionSpec and animateTo"
+title: "Animate the Camera with MotionSpec and animateTo in Spatial"
 sidebarTitle: "Camera Animation"
-description: "Use CameraState.animateTo with MotionSpec.Adaptive, MotionSpec.Instant, or a custom profile to animate yaw, pitch, and zoom with coroutine-friendly transitions."
+description: "Animate yaw, pitch, and zoom with CameraState.animateTo and MotionSpec. Choose Adaptive, Instant, or a custom profile for coroutine-driven transitions."
 ---
 
 Spatial's camera animation system is built on Kotlin coroutines. Rather than fire-and-forget imperative calls, you `launch` a coroutine and `await` the animation to completion. The `animateTo` suspend function on `CameraState` accepts a `MotionSpec` that controls how duration is derived from the angular distance traveled and the zoom delta, and which easing curve is applied to the interpolation.
@@ -148,6 +148,17 @@ fun interface MotionEasing {
 |---|---|
 | `MotionEasing.SmoothStep` | Applies a cubic S-curve: slow start, fast middle, slow finish. Default for `Adaptive` and `custom`. |
 | `MotionEasing.Linear` | No easing — progress maps 1:1 to elapsed time. Used internally by `Instant`. |
+
+The `smoothStep` function that backs `MotionEasing.SmoothStep` is defined in `spatial-motion` as:
+
+```kotlin
+fun smoothStep(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+```
+
+The formula `t * t * (3f - 2f * t)` is the classic cubic Hermite interpolant. At `t = 0` the derivative is 0 (no velocity), it accelerates through the midpoint, and returns to 0 derivative at `t = 1`, producing a natural ease-in / ease-out feel.
 
 You can also supply any lambda that implements `MotionEasing` to `MotionSpec.custom()`:
 

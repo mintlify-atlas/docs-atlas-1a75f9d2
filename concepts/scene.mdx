@@ -1,7 +1,7 @@
 ---
-title: "The Scene Composable: Your 3D Viewport"
+title: "Scene Composable: Spatial's Root 3D Viewport for Android"
 sidebarTitle: "Scene"
-description: "Scene is the root composable that hosts your 3D world inside a Compose layout, wiring together the render host, camera state, gesture handling, and element graph."
+description: "Scene is the root composable hosting a 3D world in Compose, wiring together the render host, camera state, gestures, and 3D element graph."
 ---
 
 `Scene` is the root composable of every Spatial layout. It embeds an OpenGL ES 3.0 surface inside your Compose hierarchy via an `AndroidView`-backed render host, collects all `Element` composables declared in its `content` block into a scene graph, and drives recomposition-triggered rendering. You place `Scene` anywhere in your layout tree — it behaves like any other Compose widget while transparently owning the full 3D pipeline underneath.

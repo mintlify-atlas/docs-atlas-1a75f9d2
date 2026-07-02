@@ -1,7 +1,7 @@
 ---
 title: "Spatial Units: Distance, Angle, and the Coordinate System"
 sidebarTitle: "Units & Coordinates"
-description: "Spatial uses typed Distance (meters, cm) and Angle (degrees) value classes to prevent unit mix-ups in 3D transforms. This guide covers available units and the world coordinate conventions."
+description: "Spatial types Distance and Angle as JvmInline value classes to prevent unit errors. Covers meters, cm, degrees, and the world coordinate conventions."
 ---
 
 Spatial uses inline value classes for spatial measurements to make unit intent explicit at the call site and prevent silent bugs from mixing meters and centimeters, or degrees and radians. Because these are `@JvmInline value class` types, there is zero runtime overhead — they compile to plain `Float` values on the JVM while giving the Kotlin type system enough information to catch mistakes at compile time.

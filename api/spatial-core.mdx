@@ -1,7 +1,7 @@
 ---
-title: "spatial-core: Shared Contracts and Value Types"
+title: "spatial-core: Shared Contracts and Pure Value Types"
 sidebarTitle: "spatial-core"
-description: "The spatial-core module defines the shared immutable contracts — CameraSnapshot, RenderableNode, MaterialData, LightData, Vec3, Color4, Mat4 — used across all Spatial modules."
+description: "spatial-core defines pure Kotlin contracts — CameraSnapshot, RenderableNode, Mat4, FrameSnapshot, and input types — shared across every Spatial module."
 ---
 
 `spatial-core` is the foundational module in Spatial's multi-module architecture. It contains only pure Kotlin value types and interfaces — no Android, no OpenGL, no Compose dependencies. Every other module references `spatial-core`; the dependency always flows inward toward this module, never the reverse. This keeps the shared contracts stable and independently testable on any JVM target.
@@ -318,7 +318,7 @@ data class FrameSnapshot(
 
 ```kotlin
 class StableFrameResources private constructor(...) : Iterable<String> {
-    val size: Int
+    var size: Int
 
     operator fun get(index: Int): String
 
@@ -336,6 +336,36 @@ class StableFrameResources private constructor(...) : Iterable<String> {
 ```
 
 `StableFrameResources.copyFrom` reuses `target`'s backing array when its capacity is sufficient, avoiding allocation on frames where the mesh count has not grown.
+
+---
+
+## SpatialRenderLoopContract
+
+`SpatialRenderLoopContract` is the platform-agnostic lifecycle interface for Spatial's render loop. It decouples render-loop consumers from Android and OpenGL specifics — any implementation (including headless fakes) that handles initialize, frame, and shutdown fits the contract.
+
+```kotlin
+package com.elitec.spatial_core.render
+
+interface SpatialRenderLoopContract {
+    fun onInitialize()
+
+    fun onFrame(snapshot: FrameSnapshot)
+
+    fun onShutdown()
+}
+```
+
+<ParamField path="onInitialize()" type="fun">
+  Called once when the surface is ready and the GL program has been compiled. Frames delivered before `onInitialize()` are silently dropped by the production `SpatialRuntime` implementation.
+</ParamField>
+
+<ParamField path="onFrame(snapshot)" type="fun">
+  Delivers a `FrameSnapshot` with immutable value types. The producer creates the snapshot per frame; the consumer may read it only during the execution of this callback. All nested instances are immutable and never share mutable buffers.
+</ParamField>
+
+<ParamField path="onShutdown()" type="fun">
+  Called when the surface is destroyed. Implementations should release GL resources and reset to an uninitialised state so the contract can be reused if the surface is recreated.
+</ParamField>
 
 ---
 

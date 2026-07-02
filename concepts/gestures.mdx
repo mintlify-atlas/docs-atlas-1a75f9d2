@@ -1,7 +1,7 @@
 ---
-title: "Scene Gestures: Touch-Driven Camera Control"
+title: "Scene Gestures: Touch Input for Spatial 3D Camera Control"
 sidebarTitle: "Gestures"
-description: "Spatial's gesture system maps touch input to camera orbit and pinch zoom using configurable sensitivity modes — Adaptive (default) or Fixed — with no additional wiring required."
+description: "Spatial maps touch to camera orbit and pinch zoom via GestureSensitivity.Adaptive or Fixed — wired directly into Scene, no extra setup required."
 ---
 
 Spatial's gesture system is wired directly into the `Scene` composable. Passing a `SceneGestures` value to the `gestures` parameter of `Scene` automatically maps raw touch events on the GL surface to `CameraState` updates — no additional setup, gesture detector, or touch listener is required. The entire touch-to-camera pipeline is handled by a Compose `Modifier` applied internally to the `AndroidView` that hosts the GL surface.
@@ -52,7 +52,7 @@ Both `Gestures.orbit()` and `Gestures.orbitAndZoom()` accept an optional `sensit
 
 ### `GestureSensitivity.Adaptive` (default)
 
-Scales the effective angular delta dynamically based on the current camera zoom level and scene bounds. When zoomed in, smaller drags produce smaller angular changes, keeping the orbit feel consistent regardless of magnification. No manual tuning is required for typical scenes.
+A `data object` that scales the effective angular delta dynamically based on the current camera zoom level and scene bounds. When zoomed in, smaller drags produce smaller angular changes, keeping the orbit feel consistent regardless of magnification. No manual tuning is required for typical scenes.
 
 ```kotlin
 Gestures.orbit(sensitivity = GestureSensitivity.Adaptive)
@@ -60,7 +60,7 @@ Gestures.orbit(sensitivity = GestureSensitivity.Adaptive)
 
 ### `GestureSensitivity.Fixed(degreesPerPixel: Float)`
 
-Maps each input pixel directly to a fixed number of degrees. This preserves a sharp, predictable orbit response regardless of zoom, which can feel snappier for power users or scenarios where the scene diameter does not change.
+A `data class` that maps each input pixel directly to a fixed number of degrees. This preserves a sharp, predictable orbit response regardless of zoom, which can feel snappier for power users or scenarios where the scene diameter does not change.
 
 ```kotlin
 Gestures.orbit(sensitivity = GestureSensitivity.Fixed(degreesPerPixel = 0.3f))

@@ -1,7 +1,7 @@
 ---
 title: "Gestures and GestureSensitivity API Reference"
 sidebarTitle: "Gestures"
-description: "The Gestures object provides factory functions for Scene touch gesture modes — none, orbit, and orbitAndZoom — with Adaptive or Fixed sensitivity via GestureSensitivity."
+description: "Gestures object with none, orbit, and orbitAndZoom factory functions for Scene touch control, plus GestureSensitivity Adaptive and Fixed policies."
 ---
 
 The `Gestures` object in `com.elitec.spatial_compose` provides three factory functions that each return a `SceneGestures` value for the `gestures` parameter of `Scene`. `GestureSensitivity` controls how raw touch pixel deltas are converted into camera angle changes. Choose between the self-tuning `Adaptive` mode and an explicit `Fixed` sensitivity for precise manual control.
@@ -11,7 +11,7 @@ The `Gestures` object in `com.elitec.spatial_compose` provides three factory fun
 ### `Gestures.none`
 
 ```kotlin
-fun Gestures.none(): SceneGestures
+fun none(): SceneGestures
 ```
 
 Disables all touch interaction on the `Scene` viewport. The camera cannot be moved by the user. Use this when camera control is driven entirely by `CameraState` method calls from your own code.
@@ -31,7 +31,7 @@ Scene(
 ### `Gestures.orbit`
 
 ```kotlin
-fun Gestures.orbit(
+fun orbit(
     sensitivity: GestureSensitivity = GestureSensitivity.Adaptive,
 ): SceneGestures
 ```
@@ -56,7 +56,7 @@ Scene(
 ### `Gestures.orbitAndZoom`
 
 ```kotlin
-fun Gestures.orbitAndZoom(
+fun orbitAndZoom(
     sensitivity: GestureSensitivity = GestureSensitivity.Adaptive,
 ): SceneGestures
 ```
@@ -81,13 +81,13 @@ Scene(
 
 ## GestureSensitivity
 
-`GestureSensitivity` is a `@Immutable` sealed interface with two implementations. Pass a `GestureSensitivity` value as the `sensitivity` argument to `Gestures.orbit()` or `Gestures.orbitAndZoom()`.
+`GestureSensitivity` is an `@Immutable` sealed interface with two implementations. Pass a `GestureSensitivity` value as the `sensitivity` argument to `Gestures.orbit()` or `Gestures.orbitAndZoom()`.
 
 ### `GestureSensitivity.Adaptive`
 
 ```kotlin
 @Immutable
-data object GestureSensitivity.Adaptive : GestureSensitivity
+data object Adaptive : GestureSensitivity
 ```
 
 The recommended default. Adjusts the per-pixel angular delta dynamically based on the current camera zoom, inferred scene bounds, and the available input viewport size when Compose can report it. The result is a consistent "drag to rotate" feel — a short drag always feels proportional to the visible scene regardless of zoom.
@@ -104,7 +104,7 @@ Gestures.orbit(sensitivity = GestureSensitivity.Adaptive)
 
 ```kotlin
 @Immutable
-data class GestureSensitivity.Fixed(val degreesPerPixel: Float) : GestureSensitivity
+data class Fixed(val degreesPerPixel: Float) : GestureSensitivity
 ```
 
 Maps each input pixel directly to a fixed number of camera degrees. This preserves the original, unscaled orbit behavior for callers that want a sharp, predictable, manually-tuned response — regardless of zoom or viewport.
@@ -178,7 +178,7 @@ Scene(
 
 ## SceneGestures type
 
-`SceneGestures` is a typealias for `com.elitec.spatial_compose.scene.SceneGestures`. The internal class carries the selected gesture `Mode` (`None`, `Orbit`, or `OrbitAndZoom`) together with the `GestureSensitivity` policy. App code should always construct `SceneGestures` values through the `Gestures` factory object rather than instantiating `SceneGestures` directly.
+`SceneGestures` is a `data class` that carries the selected gesture `Mode` (`None`, `Orbit`, or `OrbitAndZoom`) together with the `GestureSensitivity` policy and computed `orbitEnabled` / `zoomEnabled` boolean flags. It has an `internal` constructor — app code must always construct `SceneGestures` values through the `Gestures` factory object rather than instantiating `SceneGestures` directly. The root `com.elitec.spatial_compose` package exposes it as a typealias for `com.elitec.spatial_compose.scene.SceneGestures`.
 
 <Note>
   The `Gestures` object and `GestureSensitivity` sealed interface are both re-exported from the root `com.elitec.spatial_compose` package, so you only need a single import regardless of which module provides the implementation.

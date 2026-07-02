@@ -1,7 +1,7 @@
 ---
 title: "CameraState — Observable 3D Orbit Camera"
 sidebarTitle: "CameraState"
-description: "CameraState is Spatial's observable, Compose-integrated camera controller exposing yaw, pitch, and zoom as state properties, with orbit, zoom, jump, and animated transition methods."
+description: "CameraState is Spatial's observable orbit camera with yaw, pitch, and zoom state, supporting orbitBy, zoomBy, jumpTo, animateTo, and syncSnapshot."
 ---
 
 `CameraState` is a `@Stable` class that wraps a `SpatialCamera` engine and exposes the orbit camera's position as Compose observable state. Every write to `yaw`, `pitch`, or `zoom` via any of its methods increments `version` and triggers a recomposition of the `Scene` that holds this state, issuing a new render frame with the updated camera. You rarely need to construct `CameraState` directly — use [`rememberCameraState`](#creating-an-instance) instead.

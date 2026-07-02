@@ -1,7 +1,7 @@
 ---
-title: "3D Elements: Cube, Sphere, and Plane"
+title: "3D Primitive Elements: Cube, Sphere, and Plane in Spatial"
 sidebarTitle: "Elements"
-description: "The Element object provides Cube, Sphere, and Plane composables — Spatial's built-in 3D primitives that accept Modifier3D for position, rotation, scale, and size transforms."
+description: "Element.Cube, Element.Sphere, and Element.Plane are Spatial's built-in 3D primitives, each accepting a Modifier3D for position, rotation, and size."
 ---
 
 `Element` is an immutable singleton object that exposes three `@Composable` 3D primitives: `Cube`, `Sphere`, and `Plane`. Each primitive accepts a single `Modifier3D` argument that controls its position, rotation, and size in world space. All three must be declared inside the `content` block of a `Scene` composable — that is where they are collected into the scene graph and ultimately drawn to the GL surface.
@@ -24,7 +24,7 @@ description: "The Element object provides Cube, Sphere, and Plane composables �
 
 ```kotlin
 @Composable
-fun Element.Cube(modifier: Modifier3D = Modifier3D.Default)
+fun Cube(modifier: Modifier3D = Modifier3D.Default)
 ```
 
 `Cube` renders an axis-aligned unit cube mesh centred at its position origin. Apply `Modifier3D.size(all)` for a uniform cube, or `Modifier3D.size(width, height, depth)` to stretch it into a rectangular box. Combine with `rotateX`, `rotateY`, and `rotateZ` for orientation.
@@ -43,7 +43,7 @@ Element.Cube(
 
 ```kotlin
 @Composable
-fun Element.Sphere(modifier: Modifier3D = Modifier3D.Default)
+fun Sphere(modifier: Modifier3D = Modifier3D.Default)
 ```
 
 `Sphere` renders a UV sphere mesh. The `size(all)` transform sets a uniform diameter in meters. Because the mesh is rotationally symmetric, rotation transforms are most useful when you want to align UV seams with a specific axis.
@@ -60,7 +60,7 @@ Element.Sphere(
 
 ```kotlin
 @Composable
-fun Element.Plane(modifier: Modifier3D = Modifier3D.Default)
+fun Plane(modifier: Modifier3D = Modifier3D.Default)
 ```
 
 `Plane` renders a flat rectangular surface lying in the XZ plane by default. Use `Modifier3D.size(width, height, depth)` to set its extents — setting `height` (Y) to a small value such as `0.1f.meters` keeps it visually flat while preserving a tiny depth for collision purposes. This makes `Plane` the natural choice for floors and ground surfaces.

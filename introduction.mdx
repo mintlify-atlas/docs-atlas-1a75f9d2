@@ -49,6 +49,8 @@ Spatial is organized into focused Gradle modules. Each module has a single clear
 - **spatial-light** — `LightData` producers and directional light configuration helpers for future lighting pipeline expansion.
 - **spatial-material** — Material color definitions and default material assignment per primitive shape.
 - **spatial-geometry** — Low-level geometry utilities and mesh data structures shared between the geometry generators and the renderer.
+- **spatial-math** — Pure-JVM linear algebra utilities (vectors, matrices) used by the camera, scene graph, and renderer without any Android dependency.
+- **spatial-scene** — Domain-level scene graph entities that sit between `spatial-core` contracts and the runtime, combining `spatial-math` with geometry to produce the intermediate scene representation consumed by `spatial-runtime`.
 
 <Note>
   Ready to render your first scene? Head to the [Quickstart](/quickstart) to add Spatial to your project and display a `Cube`, `Sphere`, and `Plane` with orbit gesture control in under five minutes.

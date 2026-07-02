@@ -1,7 +1,7 @@
 ---
 title: "Modifier3D: Positioning and Transforming 3D Elements"
 sidebarTitle: "Modifier3D"
-description: "Modifier3D provides a chainable, immutable transform API for 3D elements — controlling position, rotation on each axis, scale, and uniform or per-axis sizing using typed Distance and Angle values."
+description: "Modifier3D is Spatial's chainable immutable 3D transform — set position, rotation per axis, scale, and size using typed Distance and Angle values."
 ---
 
 `Modifier3D` is Spatial's equivalent of Jetpack Compose's `Modifier`, but for 3D transforms. Like its 2D counterpart it is **immutable** — every transform method returns a new `Modifier3D` instance rather than mutating the original, making chains safe to share across recompositions. All positional and size values are expressed as typed `Distance` values (created with `Float.meters` or `Float.cm`) and all rotations are typed `Angle` values (created with `Float.deg`), eliminating unit ambiguity at the call site.
@@ -45,7 +45,7 @@ Element.Plane(
 
 ## Default modifier
 
-`Modifier3D.Default` is the zero-transform starting point:
+`Modifier3D.Default` is equivalent to `Modifier3D()` — the zero-transform starting point:
 
 - **Position**: `(0, 0, 0)` — origin
 - **Rotation**: `(0°, 0°, 0°)` — no rotation on any axis

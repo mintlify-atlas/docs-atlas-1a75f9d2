@@ -1,7 +1,7 @@
 ---
 title: "Modifier3D — Immutable 3D Transform Chain"
 sidebarTitle: "Modifier3D"
-description: "Modifier3D is an immutable, chainable class for applying 3D transforms to Element composables — position, rotation, scale, and size — using typed Distance and Angle values."
+description: "Modifier3D is an immutable 3D transform chain — position, rotateX/Y/Z, scale, and size — using typed Distance and Angle values for Spatial elements."
 ---
 
 `Modifier3D` is the 3D equivalent of Compose's `Modifier`. Each method returns a **new** `Modifier3D` instance with the requested transform applied, making the chain immutable and safe to hoist, reuse, or store in `remember` blocks. Spatial applies the transforms in the order: position → rotation → scale/size when building the scene graph node for a given `Element`.

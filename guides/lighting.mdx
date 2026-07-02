@@ -1,7 +1,7 @@
 ---
 title: "Lighting in Spatial: LightData and Future Renderer Support"
 sidebarTitle: "Lighting"
-description: "Spatial provides a Light.directional() API for modeling directional light intent in your scene graph, with full renderer integration planned for a future milestone."
+description: "Model directional lights with Light.directional() and LightData. The flat-color renderer skips lighting today; full evaluation ships in a future milestone."
 ---
 
 Spatial's lighting story is intentionally forward-looking. The `spatial-light` module exposes `Light.directional()`, which creates a `LightData` value — a pure, shared contract type defined in `spatial-core`. The current Core #1 renderer uses flat-color materials and does not evaluate lighting at render time, but the contract type is already in place so scene authors can model lighting intent today and have it consumed automatically when a lighting-capable renderer ships. Custom `SceneRenderHost` implementations can read and act on `LightData` right now.

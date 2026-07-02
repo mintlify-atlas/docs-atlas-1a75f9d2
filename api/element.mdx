@@ -1,7 +1,7 @@
 ---
 title: "Element — 3D Primitive Shape Composables"
 sidebarTitle: "Element"
-description: "The Element object exposes Cube, Sphere, and Plane as @Composable functions that declare 3D primitives inside a Scene content block, each accepting a Modifier3D for transforms."
+description: "Element exposes Cube, Sphere, and Plane composables inside a Scene content block, each accepting a Modifier3D for position, rotation, scale, and size."
 ---
 
 `Element` is an `@Immutable` object in the `com.elitec.spatial_compose` package that exposes three composable primitives — `Cube`, `Sphere`, and `Plane`. All three are declared inside a `Scene` content lambda and accept a [`Modifier3D`](/api/modifier3d) for positioning, rotation, scale, and size. They do not emit any Compose UI; instead they register nodes into the 3D scene graph, which is consumed by the Scene render host on each frame.

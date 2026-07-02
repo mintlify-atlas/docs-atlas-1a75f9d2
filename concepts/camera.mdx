@@ -1,10 +1,10 @@
 ---
-title: "CameraState: Controlling the 3D Orbit Camera"
+title: "CameraState: Controlling Spatial's 3D Orbit Camera"
 sidebarTitle: "Camera"
-description: "CameraState is Spatial's observable, state-driven camera — exposing yaw, pitch, and zoom as Compose state, with orbit, zoom, jump, and animated transition methods."
+description: "CameraState is Spatial's observable orbit camera — yaw, pitch, and zoom as Compose state, with orbitTo, zoomTo, jumpTo, and suspend animateTo methods."
 ---
 
-`CameraState` is Spatial's single source of truth for the 3D orbit camera. It exposes `yaw`, `pitch`, and `zoom` as observable Compose state properties — meaning any composable that reads them will automatically recompose (and the scene will re-render) whenever they change, whether the change comes from a touch gesture, a button press, or a programmatic animation. Under the hood `CameraState` delegates to a `SpatialCamera` runtime, but you interact with it entirely through the stable Compose-friendly API described here.
+`CameraState` is Spatial's single source of truth for the 3D orbit camera. It exposes `yaw`, `pitch`, and `zoom` as observable Compose state properties with `private set` — meaning they are **read-only from outside** the class. Any composable that reads them will automatically recompose (and the scene will re-render) whenever they change, whether the change comes from a touch gesture, a button press, or a programmatic animation. Under the hood `CameraState` delegates to a `SpatialCamera` runtime, but you interact with it entirely through the stable Compose-friendly API described here.
 
 ## Creating camera state
 
@@ -34,7 +34,7 @@ Pass the created `CameraState` to the `cameraState` parameter of `Scene` — the
 
 ## Reading camera values
 
-All three primary state properties are backed by Compose observable state, so you can read them directly in any composable:
+The three primary state properties are observable Compose state with `private set` — they are **read-only from outside** and can only be updated via the camera control methods below. Read them in any composable to react to camera changes:
 
 ```kotlin
 val cameraState = rememberCameraState(yaw = 20f.deg, pitch = (-12f).deg, zoom = 1.25f)
@@ -67,7 +67,7 @@ Text(displayText)
 </ParamField>
 
 <ParamField path="orbitBy(deltaYawDegrees, deltaPitchDegrees, source)" type="fun">
-  Applies a relative orbit delta in degrees. Positive `deltaYawDegrees` rotates right; positive `deltaPitchDegrees` tilts up. Used internally by the gesture system on every drag event.
+  Applies a relative orbit delta in degrees. Both parameters are raw `Float` values — positive `deltaYawDegrees` rotates right; positive `deltaPitchDegrees` tilts up. Used internally by the gesture system on every drag event.
 
   ```kotlin
   cameraState.orbitBy(deltaYawDegrees = 15f, deltaPitchDegrees = -5f)
@@ -125,6 +125,19 @@ Text(displayText)
   `animateTo` is a `suspend` function. Always call it inside a `coroutineScope.launch { }` block (or another coroutine context) — do not call it directly from a click lambda or a composable body.
 </Note>
 
+## syncSnapshot
+
+```kotlin
+fun syncSnapshot(snapshot: CameraSnapshot)
+```
+
+Directly overwrites the internal camera runtime state with the values from a `CameraSnapshot`. This is useful for restoring a previously captured camera position (for example, when navigating back to a scene) or synchronising state from an external source. The call is synchronous — state is updated immediately and the composable will recompose on the next frame.
+
+```kotlin
+val savedSnapshot: CameraSnapshot = // restored from saved state
+cameraState.syncSnapshot(savedSnapshot)
+```
+
 ## CameraSnapshot
 
 `CameraSnapshot` is a plain immutable data class returned by `cameraState.snapshot()`. It captures the full camera state at a single point in time and is safe to pass to non-Compose layers such as the OpenGL renderer.
@@ -154,10 +167,20 @@ Spatial enforces the following hard limits on camera values, sourced from `Camer
 
 | Property | Minimum | Maximum |
 |---|---|---|
-| `pitch` | `-89°` | `+89°` |
-| `zoom` | `0.3` | `4.0` |
+| `pitch` | `-89°` (`MIN_PITCH_DEGREES = -89f`) | `+89°` (`MAX_PITCH_DEGREES = 89f`) |
+| `zoom` | `0.3` (`MIN_ZOOM = 0.3f`) | `4.0` (`MAX_ZOOM = 4f`) |
 
 Yaw is unbounded — it wraps freely around the full 360° orbit. All setter methods (`orbitTo`, `jumpTo`, `animateTo`) silently clamp pitch and zoom to these ranges before applying the update.
+
+## CameraUpdateSource
+
+The `source` property on `CameraSnapshot` — and the optional `source` parameter on control methods — is a `CameraUpdateSource` enum that identifies who triggered a camera update. The valid values are:
+
+| Value | Meaning |
+|---|---|
+| `Gesture` | A touch gesture (drag or pinch) applied the update. |
+| `Remote` | A programmatic call from app code applied the update. |
+| `Animation` | The camera animation scheduler applied the update during a running `animateTo`. |
 
 <Tip>
   Store `CameraState` at the same composition scope as `Scene` — typically in the composable that owns both the scene and any camera-control UI — so that buttons, gestures, and the scene all share the same instance.

@@ -1,7 +1,7 @@
 ---
 title: "MotionSpec — Camera Animation Profile"
 sidebarTitle: "MotionSpec"
-description: "MotionSpec controls how CameraState.animateTo calculates animation duration and easing — choose Adaptive, Instant, or a fully custom profile for camera transitions."
+description: "MotionSpec is a sealed class controlling CameraState.animateTo duration and easing — choose Adaptive, Instant, or a tuned Custom profile."
 ---
 
 `MotionSpec` is a sealed class in `com.elitec.spatial_compose` that describes how camera animations behave when you call [`CameraState.animateTo`](/api/camera-state#animateto-suspend). It controls two things: how long the animation should take, and which easing curve should be applied to interpolate between the start and end states. Pass a `MotionSpec` to the `motion` parameter of `animateTo` — the default is `MotionSpec.Adaptive`.

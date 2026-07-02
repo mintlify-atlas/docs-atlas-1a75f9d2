@@ -1,7 +1,7 @@
 ---
 title: "spatial-renderer: OpenGL ES 3.0 Renderer Internals"
 sidebarTitle: "spatial-renderer"
-description: "The spatial-renderer module contains SpatialGlRenderer — the OpenGL ES 3.0 implementation that draws RenderableNode meshes using vertex/fragment shaders, orbit camera matrices, and depth testing."
+description: "spatial-renderer owns the OpenGL ES 3.0 pipeline: shader compilation, VBO upload, orbit camera matrices, and per-node draw calls via SpatialGlRenderTarget."
 ---
 
 `spatial-renderer` provides the GL-level rendering implementation behind `DefaultSceneRenderHostFactory`. It owns the full OpenGL ES 3.0 pipeline: shader compilation, VBO/IBO buffer upload, orbit camera matrix construction, and per-node draw calls. It is generally not used directly in application code — when you use `DefaultSceneRenderHostFactory`, the renderer is wired up automatically through `SpatialGlRenderTarget`.

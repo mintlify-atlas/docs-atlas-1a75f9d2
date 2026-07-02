@@ -1,7 +1,7 @@
 ---
-title: "spatial-units: Typed Distance and Angle Values"
+title: "spatial-units: Type-Safe Distance and Angle Classes"
 sidebarTitle: "spatial-units"
-description: "The spatial-units module provides Distance and Angle Kotlin inline value classes with extension properties (meters, cm, deg) for type-safe 3D transforms in Modifier3D and CameraState."
+description: "spatial-units provides Distance and Angle zero-overhead inline classes with meters, cm, and deg extensions for type-safe use in Modifier3D and CameraState."
 ---
 
 `spatial-units` is a small, pure-Kotlin module that defines two inline value classes: `Distance` and `Angle`. These types appear throughout Spatial's public API wherever a spatial measurement is required, making the unit of measurement explicit and preventing accidental mixing of meters and pixels, or degrees and radians. Because both classes are `@JvmInline value class`, they have zero runtime overhead — at the JVM level they are erased to the underlying `Float`.

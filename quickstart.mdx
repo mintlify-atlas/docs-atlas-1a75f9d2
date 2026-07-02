@@ -17,7 +17,7 @@ In this guide you will add Spatial to an existing Android project and render an 
 
 <Steps>
   <Step title="Add the modules">
-    Include the two consumer-facing Spatial modules in your app's `build.gradle.kts`. `spatial-compose` provides the Compose API; `spatial-compose-runtime-adapter` wires the default OpenGL ES 3.0 backend.
+    Include the two consumer-facing Spatial modules in your app's `build.gradle.kts`. `spatial-compose` provides the Compose API; `spatial-compose-runtime-adapter` wires the default OpenGL ES 3.0 backend. Spatial is consumed as local Gradle modules via `project(":")` references — there are no published Maven artifacts.
 
     ```kotlin build.gradle.kts
     dependencies {
@@ -28,10 +28,6 @@ In this guide you will add Spatial to an existing Android project and render an 
         implementation(project(":spatial-units"))
     }
     ```
-
-    <Tip>
-      If Spatial is published as a library artifact rather than a local module, replace each `project(":...")` with the corresponding Maven coordinate.
-    </Tip>
   </Step>
 
   <Step title="Create your first Scene">

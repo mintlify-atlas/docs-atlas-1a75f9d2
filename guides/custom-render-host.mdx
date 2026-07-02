@@ -1,7 +1,7 @@
 ---
-title: "Implement a Custom SceneRenderHostFactory"
+title: "Provide a Custom SceneRenderHostFactory and SceneRenderHost"
 sidebarTitle: "Custom Render Host"
-description: "Replace Spatial's default OpenGL renderer by implementing SceneRenderHostFactory and SceneRenderHost to supply any View-based rendering backend to a Scene composable."
+description: "Replace Spatial's default OpenGL renderer with any View-backed backend by implementing SceneRenderHostFactory and SceneRenderHost."
 ---
 
 The `Scene` composable is fully decoupled from its renderer through the `SceneRenderHostFactory` abstraction. Instead of hardcoding OpenGL ES 3.0, `Scene` asks a factory to produce a `SceneRenderHost` — an object that owns a `View` and knows how to render a list of `RenderableNode` values given a `CameraSnapshot`. The default implementation, `DefaultSceneRenderHostFactory`, uses `SpatialGlRenderTarget` backed by OpenGL ES 3.0, but nothing stops you from replacing it with a Canvas 2D renderer, a mock for testing, or any other View-backed backend.

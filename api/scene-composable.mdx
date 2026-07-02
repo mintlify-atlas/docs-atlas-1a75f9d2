@@ -1,7 +1,7 @@
 ---
 title: "Scene — Root 3D Viewport Composable"
 sidebarTitle: "Scene"
-description: "The Scene composable creates a 3D viewport inside a Compose layout, connecting a render host factory, camera state, gesture handling, and a declarative element graph."
+description: "Scene composable that renders a 3D viewport in Compose, wiring a render host factory, CameraState, SceneGestures, and a declarative element graph."
 ---
 
 `Scene` is the primary entry point for rendering 3D content in a Spatial-powered Android app. Declare it anywhere in your Compose UI hierarchy and provide a `SceneRenderHostFactory` to supply the GL surface. Everything inside the `content` lambda — cubes, spheres, planes — is collected into a flat scene graph and forwarded to the render host on every recomposition.

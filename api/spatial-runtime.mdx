@@ -1,7 +1,7 @@
 ---
-title: "spatial-runtime: Frame Scheduling and Camera Sync"
+title: "spatial-runtime: Frame Scheduling and Camera Sync API"
 sidebarTitle: "spatial-runtime"
-description: "SpatialRuntime coordinates frame rendering by syncing CameraSnapshot, dispatching RenderableNodes to the render backend, and scheduling frames via a FrameScheduler."
+description: "SpatialRuntime bridges the Compose UI and GL renderer, syncing CameraSnapshot, dispatching RenderableNodes to a RenderBackend, and scheduling frames."
 ---
 
 `SpatialRuntime` is the bridge between the Compose UI layer and the GL renderer. It receives a `RenderBackend`, a `FrameScheduler`, and a `CameraRuntimeContract`, then coordinates frame requests and camera synchronisation. When a frame is due — either because the Choreographer fired or because the scene requested one — `SpatialRuntime` resolves the current camera state, packages the renderable nodes into a `RenderFrame`, and forwards the result to the backend. Application code does not typically construct `SpatialRuntime` directly; it is wired up automatically by `DefaultSceneRenderHostFactory`.

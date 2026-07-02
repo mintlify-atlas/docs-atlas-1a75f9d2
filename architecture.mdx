@@ -4,7 +4,7 @@ sidebarTitle: "Architecture"
 description: "An overview of Spatial's multi-module Gradle architecture, the contract interfaces that decouple UI from rendering, and how a frame flows from Compose state to OpenGL draw call."
 ---
 
-Spatial is organized as a layered, multi-module Gradle project. The **Compose UI layer** (`spatial-compose`) exposes the declarative scene API and owns gesture handling and camera state. The **camera and gesture layer** (`spatial-camera`, `spatial-gesture`, `spatial-motion`) converts raw touch events and animation requests into normalized `CameraSnapshot` values. The **runtime layer** (`spatial-runtime`) owns frame scheduling and syncs camera snapshots to the render backend each frame. The **renderer layer** (`spatial-renderer`) consumes `RenderableNode` lists and `CameraSnapshot` values to issue OpenGL ES 3.0 draw calls. All four layers exchange data exclusively through the shared, zero-dependency types in **`spatial-core`**, which means no layer has a compile-time dependency on any layer above or below it — only on `spatial-core`.
+Spatial is organized as a layered, multi-module Gradle project. The **Compose UI layer** (`spatial-compose`) exposes the declarative scene API and owns gesture handling and camera state. The **camera and gesture layer** (`spatial-camera`, `spatial-gesture`, `spatial-motion`) converts raw touch events and animation requests into normalized `CameraSnapshot` values. The **scene and math layer** (`spatial-scene`, `spatial-math`) provides the intermediate domain representation and pure-JVM linear algebra that sit between contracts and runtime. The **runtime layer** (`spatial-runtime`) owns frame scheduling and syncs camera snapshots to the render backend each frame. The **renderer layer** (`spatial-renderer`) consumes `RenderableNode` lists and `CameraSnapshot` values to issue OpenGL ES 3.0 draw calls. All layers exchange data exclusively through the shared, zero-dependency types in **`spatial-core`**, which means no layer has a compile-time dependency on any layer above it — only on `spatial-core` and the focused modules directly below it.
 
 ## Module Dependency Graph
 
@@ -15,21 +15,32 @@ app
  ├── spatial-compose
  │    ├── spatial-core          (CameraSnapshot, RenderableNode, contracts)
  │    ├── spatial-camera        (SpatialCamera, CameraRuntimeContract)
+ │    │    ├── spatial-core
+ │    │    ├── spatial-scene    (intermediate scene domain types)
+ │    │    ├── spatial-math     (linear algebra, no Android dependency)
+ │    │    └── spatial-motion
  │    ├── spatial-gesture       (OrbitGestureDelta, PinchZoomDelta)
+ │    │    ├── spatial-core
+ │    │    └── spatial-camera
  │    ├── spatial-motion        (resolveCameraMotionPlan, MotionEasing)
  │    └── spatial-units         (Distance / meters, Angle / deg)
  │
  └── spatial-compose-runtime-adapter
       ├── spatial-compose       (SceneRenderHostFactory contract)
-      ├── spatial-camera        (SpatialCamera)
+      ├── spatial-core
+      ├── spatial-camera
       ├── spatial-runtime       (SpatialRuntime, requestFrame)
       │    ├── spatial-core
+      │    ├── spatial-scene
       │    ├── spatial-camera
+      │    ├── spatial-motion
       │    ├── spatial-gesture
       │    └── spatial-renderer  (RenderBackend, FrameScheduler)
       │         ├── spatial-core
-      │         ├── spatial-geometry
-      │         └── spatial-material
+      │         ├── spatial-camera
+      │         ├── spatial-math
+      │         ├── spatial-material
+      │         └── spatial-light
       └── spatial-renderer
 ```
 
@@ -72,6 +83,14 @@ interface CameraRuntimeContract {
 ### Motion — `spatial-motion`
 
 `resolveCameraMotionPlan` takes a start snapshot, a target position, and a `CameraMotionProfile` (velocity, easing, duration bounds) and returns a `CameraMotionPlan` with a computed duration in milliseconds and a clamped target. `MotionEasing` provides interpolation curves (`SmoothStep`, `Linear`). The `MotionSpec` sealed class in `spatial-compose` wraps these into three convenient policies: `MotionSpec.Adaptive` (duration derived from angular distance), `MotionSpec.Instant` (zero-duration jump), and `MotionSpec.Custom` (explicit velocity and easing).
+
+### Scene Domain — `spatial-scene`
+
+`spatial-scene` holds the intermediate scene domain entities that sit between the shared contracts in `spatial-core` and the runtime. It combines `spatial-math` with `spatial-geometry` to produce the scene representation that `spatial-runtime` consumes. By keeping this domain layer separate from both the Compose UI and the renderer, scene graph transformations (mesh resolution, bounding volumes, node hierarchies) can be developed and tested without any Android or GL dependency.
+
+### Math — `spatial-math`
+
+`spatial-math` is a pure-JVM module with no Android or Compose dependency. It provides the linear algebra primitives — vectors, matrices, and transformation utilities — used by `spatial-camera`, `spatial-scene`, and `spatial-renderer`. Keeping math in its own module means all three consumers can be unit-tested on the JVM without an emulator, and the math implementation can evolve independently without breaking module boundaries.
 
 ### Runtime — `spatial-runtime`
 
